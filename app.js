@@ -2,18 +2,11 @@
 (() => {
   'use strict';
 
-  const defaults={loadingHistoryYear:'',loadingHistoryHours:'',loadingHistoryPaid:'',rateSource:'agreement',employmentRole:'',toCommencementDate:'',fcoAppointmentDate:'',stoPromotionDate:'',previousRoleBeforeSto:'',classificationOverride:true,classification:'',manualBaseRate:0,baseRate:0,wdMult:1,satMult:1.5,sunMult:2,addHoursMult:1.84,weekendOtMult:2,publicHolidayWorkedMult:2.5,hdRate:4.87,maRate:4.87,nightRate:5.77,lease:0,gesb:0,postTax:0,annualLeaveLoadingRate:12.55,extraTax:0,employeeName:'',serviceNumber:'',customPublicHolidays:'',homeLine:'',rosterLineNumber:0,rosterLineAnchorDate:'',otTarget:1};
+  const defaults={paygScale:2,mileagePayg:'full',mileagePriorKm:'',supervisorRate:50.89,supervisorRateEffective:"2026-10-12",loadingHistoryYear:'',loadingHistoryHours:'',loadingHistoryPaid:'',rateSource:'agreement',employmentRole:'',toCommencementDate:'',fcoAppointmentDate:'',stoPromotionDate:'',previousRoleBeforeSto:'',classificationOverride:true,classification:'',manualBaseRate:0,baseRate:0,wdMult:1,satMult:1.5,sunMult:2,addHoursMult:1.84,weekendOtMult:2,publicHolidayWorkedMult:2.5,hdRate:4.87,maRate:4.87,nightRate:5.77,lease:0,gesb:0,postTax:0,annualLeaveLoadingRate:12.55,extraTax:0,employeeName:'',serviceNumber:'',customPublicHolidays:'',homeLine:'',rosterLineNumber:0,rosterLineAnchorDate:'',otTarget:1};
   const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
   const money=n=>new Intl.NumberFormat('en-AU',{style:'currency',currency:'AUD'}).format(Number(n)||0);
   const localISO=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-  const parseLocalISO=s=>{
-    const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if(!m)return null;
-    const y=Number(m[1]),mo=Number(m[2]),d=Number(m[3]),date=new Date(y,mo-1,d);
-    return date.getFullYear()===y&&date.getMonth()===mo-1&&date.getDate()===d?date:null;
-  };
   const parseDate=s=>new Date(s+'T00:00:00');
-  let partnerRoster=PartnerRoster.normalize(AppStorage.loadPartnerRoster());
   const emptyDay=()=>({code:'',type:'Rostered',hd:false,start:'',finish:'',earlyStartHours:0,additionalHours:0,leaveHours:'',annualLeaveHours:0,phOrdinaryDay:'',phOrdinaryHours:'',phBenefit:'lieu',offline:false,workedRosterLine:'',offlineReason:'directed',partner:'',personalLeaveReason:'illness',bookOffHours:0,bookOffLeaveType:'',bookOffLeaveReason:'illness',scheduledStart:'',scheduledFinish:'',entered:false});
   const rangeLabel=start=>{
     const a=parseDate(start),b=new Date(a);b.setDate(a.getDate()+13);
@@ -29,13 +22,7 @@
     return `${a.toLocaleDateString('en-AU',{day:'numeric',month:'short'})} – ${b.toLocaleDateString('en-AU',{day:'numeric',month:'short'})}`;
   };
 
-  const paydayFor=start=>{
-    const s=parseDate(start),end=new Date(s);end.setDate(s.getDate()+13);
-    const next=new Date(end);next.setDate(end.getDate()+1);
-    const offset=(3-next.getDay()+7)%7;
-    const pay=new Date(next);pay.setDate(next.getDate()+offset+7);
-    return pay;
-  };
+  const paydayFor=PayCalc.paydayFor;
   const financialYearFor=date=>{
     const d=new Date(date),startYear=d.getMonth()>=6?d.getFullYear():d.getFullYear()-1;
     return {startYear,label:`${startYear}–${String(startYear+1).slice(-2)}`};
@@ -54,23 +41,31 @@
     x.setDate(x.getDate()-x.getDay());
     return x;
   };
+  const displayRosterStart=row=>{
+    if(!row?.code)return'';
+    const data=SHIFT_DATA[row.code];
+    if(data?.leaveType)return'';
+    return row.start||'';
+  };
+  const rosterVisualKind=entry=>{
+    if(!entry)return'not-working';
+    const row=entry.row||{};
+    if(!row.code||row.type==='Off'||SHIFT_DATA[row.code]?.leaveType)return'not-working';
+    return'working';
+  };
   function rosterTimeline(){
     const map=new Map();
-    const savedCycles=AppStorage.loadCycles();
-    const savedActualStarts=new Set(savedCycles.filter(c=>c.days?.some(d=>d.code||d.type==='Off')).map(c=>c.startDate));
     const addCycle=(cycle,priority)=>{
       if(!cycle?.startDate||!Array.isArray(cycle.days))return;
       const start=parseDate(cycle.startDate);
-      const hasActualRoster=cycle.days.some(row=>Boolean(row.code));
       cycle.days.forEach((row,i)=>{
         const date=addRosterDays(start,i),key=localISO(date),existing=map.get(key);
         if(!existing||priority>=existing.priority){
-          const savedActual=savedActualStarts.has(cycle.startDate);
-          map.set(key,{date,key,row:{...emptyDay(),...row},cycle,priority,savedActual,hasActualRoster});
+          map.set(key,{date,key,row:{...emptyDay(),...row},cycle,priority});
         }
       });
     };
-    savedCycles.forEach(c=>addCycle(c,1));
+    AppStorage.loadCycles().forEach(c=>addCycle(c,1));
     addCycle(current,2);
     return map;
   }
@@ -118,24 +113,6 @@
     const period=actualShiftPeriod(entry,date);
     return {actual:Boolean(entry),projected:false,entry,period,label:rosterDisplayCode(entry),working:period!=='Off'};
   }
-  function shadeSharedOff(button,date,entries){
-    const key=localISO(date),entry=entries.get(key),row=entry?.row;
-    if(!button.classList.contains('shift-off')||PartnerRoster.stateOn(partnerRoster,key)!=='off')return;
-    // Follow the calendar's entered-cycle convention: blank dates in an
-    // actual roster are off. A wholly untouched cycle still needs a projection.
-    let availability='unknown';
-    if(row?.code)availability=actualShiftPeriod(entry,date)==='Off'?'off':'work';
-    else if(entry?.savedActual||entry?.hasActualRoster)availability='off';
-    else{const p=rosterProjectionForDate(date);if(p)availability=p.working?'work':'off'}
-    if(button.classList.contains('shift-off')&&PartnerRoster.sharedOff(partnerRoster,key,availability)){
-      button.classList.add('shared-off');
-      button.setAttribute('aria-label',`${date.toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'long'})}: off together${!row?.code&&!entry?.hasActualRoster&&!entry?.savedActual?' (projected)':''}`);
-    }
-  }
-  function updatePartnerLegends(){
-    const configured=partnerRoster.mode==='manual'?Object.keys(partnerRoster.overrides).length>0:partnerRoster.versions.length>0;
-    $$('.partner-shared-legend').forEach(el=>{el.hidden=!configured});
-  }
   function renderFortnightStrip(){
     const wrap=$('#homeWeekStrip');if(!wrap)return;
     const start=homeFortnightStart(),entries=rosterTimeline(),todayKey=localISO(new Date());
@@ -150,7 +127,6 @@
         const period=actualShiftPeriod(entry,date),label=rosterDisplayCode(entry);
         const periodClass=period==='Morn'||period==='Morning'?'shift-morn':period==='Arvo'?'shift-arvo':'shift-off';
         button.className=`week-day actual ${periodClass} ${key===todayKey?'today':''}`;
-        shadeSharedOff(button,date,entries);
         button.innerHTML=`${key===todayKey?'<span class="today-marker">TODAY</span>':''}<span class="week-dow">${date.toLocaleDateString('en-AU',{weekday:'short'})}</span>
           <span class="week-date">${date.getDate()}</span><strong>${label||''}</strong>`;
         button.onclick=()=>{calendarCursor=new Date(date.getFullYear(),date.getMonth(),1);go('calendar');renderCalendar(key)};
@@ -192,6 +168,7 @@
     $$('.calendar-day').forEach(el=>el.classList.remove('selected'));
     hideCalendarPaySummary();
     const detail=$('#calendarDetail');if(detail)detail.hidden=true;
+    const what=$('#whatIfPanel');if(what)what.hidden=true;whatIfState={key:'',action:'',swapFrom:''};
   }
   function renderProjectedPaySummary(date){
     const detail=$('#calendarProjectionPay');if(!detail)return;
@@ -228,6 +205,7 @@
       </div>
       ${isProjected?'<small>Planning estimate based on the projected roster and the same pay calculation used for actual rosters.</small>':''}`;
   }
+  function publicHolidayName(date){return PayCalc.waPublicHolidays(date.getFullYear(),current.settings.customPublicHolidays).get(localISO(date))||''}
   let otRecommendationCache=new Map();
   function overtimeCandidateCodes(date){
     const group=PayCalc.dayGroup(date.getDay()),home=current.settings.homeLine;
@@ -302,7 +280,7 @@
     const start=actualCycle?.startDate?parseDate(actualCycle.startDate):(state.projection?.fortnightStart||projectionFortnightStartForProfile(date));
     if(!start)return new Map();
     const requestedTarget=Math.min(5,Math.max(1,Number(current.settings.otTarget)||1));
-    const cacheKey=`${localISO(start)}|${actualCycle?.id||'projected'}|${current.settings.homeLine}|${current.settings.classification}|${current.settings.employmentRole}|${current.settings.rosterLineNumber}|${current.settings.baseRate}|${current.settings.lease}|${current.settings.gesb}|${current.settings.postTax}|${current.settings.extraTax}|${requestedTarget}`;
+    const cacheKey=`${localISO(start)}|${actualCycle?.id||'projected'}|${current.settings.homeLine}|${current.settings.classification}|${current.settings.employmentRole}|${current.settings.rosterLineNumber}|${current.settings.baseRate}|${current.settings.lease}|${current.settings.gesb}|${current.settings.postTax}|${current.settings.extraTax}|${current.settings.paygScale}|${requestedTarget}`;
     if(otRecommendationCache.has(cacheKey))return otRecommendationCache.get(cacheKey);
     const baseline=actualCycle?JSON.parse(JSON.stringify(actualCycle)):projectedBaselineCycle(start);
     // OT simulations always use the user's CURRENT employment settings and the
@@ -389,6 +367,54 @@
     const available=Math.floor(navTop-top-6);
     screen.style.height=`${Math.max(360,available)}px`;
   }
+  let whatIfState={key:'',action:'',swapFrom:''};
+  function calendarCycleForDate(date,entries=rosterTimeline()){
+    const state=visualDayState(date,entries),actual=state.entry?.cycle||null;
+    const start=actual?.startDate?parseDate(actual.startDate):(state.projection?.fortnightStart||projectionFortnightStartForProfile(date));
+    if(!start)return null;
+    const baseline=actual?JSON.parse(JSON.stringify(actual)):projectedBaselineCycle(start);
+    return {baseline,start,state,dayIndex:Math.round((startOfRosterDay(date)-startOfRosterDay(start))/86400000)};
+  }
+  function simulateWhatIf(date,action,code='',swapDate=null){
+    const info=calendarCycleForDate(date);if(!info||info.dayIndex<0||info.dayIndex>13)return null;
+    const baseline=info.baseline,baseResult=PayCalc.calculate(baseline),trial=JSON.parse(JSON.stringify(baseline));
+    trial.days=Array.from({length:14},(_,i)=>({...emptyDay(),...(trial.days?.[i]||{})}));
+    if(action==='ot'){
+      const codes=overtimeCandidateCodes(date);let best=null;
+      for(const c of codes){const t=JSON.parse(JSON.stringify(trial));t.days[info.dayIndex]={...emptyDay(),code:c,type:'Picked-up OT',entered:true,phBenefit:'lieu'};const r=PayCalc.calculate(t);if(!best||r.net>best.result.net)best={trial:t,result:r,code:c}}
+      if(!best)return null;return {...best,baseResult};
+    }
+    if(action==='off')trial.days[info.dayIndex]={...emptyDay(),type:'Off',entered:true};
+    if(action==='change'&&code)trial.days[info.dayIndex]={...trial.days[info.dayIndex],code,type:'Rostered',entered:true};
+    if(action==='swap'&&swapDate){const j=Math.round((startOfRosterDay(swapDate)-startOfRosterDay(info.start))/86400000);if(j<0||j>13)return null;[trial.days[info.dayIndex],trial.days[j]]=[trial.days[j],trial.days[info.dayIndex]]}
+    const result=PayCalc.calculate(trial);return {trial,result,baseResult,code};
+  }
+  function renderWhatIfPanel(date,entry,projection){
+    const panel=$('#whatIfPanel');if(!panel)return;
+    const key=localISO(date),state=visualDayState(date),working=state.working;
+    panel.hidden=false;whatIfState.key=key;
+    const candidates=overtimeCandidateCodes(date).slice(0,30);
+    const currentCode=entry?.row?.code||'';
+    panel.innerHTML=`<div class="context-head"><span class="eyebrow">What if · ${date.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})}</span><button class="context-close" type="button" data-what-close>×</button></div>
+      <div class="what-if-actions">
+        ${!working?'<button type="button" data-what="ot">Add OT</button>':''}
+        ${working?'<button type="button" data-what="off">Make off</button>':''}
+        ${working?'<button type="button" data-what="change">Change shift</button>':''}
+        ${working?'<button type="button" data-what="swap">Swap</button>':''}
+      </div><div class="what-if-result"><small>Hypothetical only — your roster will not be changed.</small></div>`;
+    panel.querySelector('[data-what-close]').onclick=()=>{panel.hidden=true;whatIfState={key:'',action:'',swapFrom:''}};
+    panel.querySelectorAll('[data-what]').forEach(btn=>btn.onclick=()=>{
+      const action=btn.dataset.what,resultBox=panel.querySelector('.what-if-result');whatIfState.action=action;
+      if(action==='change'){
+        resultBox.innerHTML=`<label>Try shift<select id="whatIfShift"><option value="">Select shift</option>${candidates.map(c=>`<option value="${c}" ${c===currentCode?'selected':''}>${c}</option>`).join('')}</select></label><div id="whatIfCalc"></div><small>Hypothetical only — your roster will not be changed.</small>`;
+        const sel=resultBox.querySelector('#whatIfShift'),calc=resultBox.querySelector('#whatIfCalc');
+        sel.onchange=()=>{if(!sel.value){calc.innerHTML='';return}const sim=simulateWhatIf(date,'change',sel.value);if(sim)calc.innerHTML=whatIfResultMarkup(sim)};return;
+      }
+      if(action==='swap'){whatIfState.swapFrom=key;resultBox.innerHTML='<strong>Select another day in this fortnight to compare the swap.</strong><small>Nothing will be written to your roster.</small>';return}
+      const sim=simulateWhatIf(date,action);if(sim)resultBox.innerHTML=whatIfResultMarkup(sim);
+    });
+  }
+  function whatIfResultMarkup(sim){const delta=sim.result.net-sim.baseResult.net,sign=delta>=0?'+':'−';return `<div class="what-if-money"><span>Estimated net change</span><strong class="${delta>=0?'positive':'negative'}">${sign}${money(Math.abs(delta))}</strong></div><div class="what-if-new-net"><span>Fortnight net</span><b>${money(sim.result.net)}</b></div><small>Hypothetical only — your roster will not be changed.</small>`}
   function earliestSavedActualDate(){
     let earliest=null;
     const scan=cycle=>{
@@ -468,7 +494,6 @@
         const cycleStartKey=entry?.cycle?.startDate||(candidateProjection?.fortnightStart?localISO(candidateProjection.fortnightStart):'');
         const cycleBoundary=cycleStartKey===key?'fortnight-start':'';
         button.className=`calendar-day ${isActual?'actual':'projected'} ${periodClass} ${cycleBoundary} ${key===todayKey?'today':''} ${key===selectedKey?'selected':''} ${otRec?'ot-recommended':''}`;
-        shadeSharedOff(button,date,entries);
         if(calendarOtSelections.has(key))button.classList.add('ot-multi-selected');
         const front=`${key===todayKey?'<span class="today-marker">TODAY</span>':''}${starText?`<span class="ot-stars ${stars===2?'ot-best':'ot-good'}" aria-label="${stars===2?'Best OT':'Good OT'}">${starText}</span>`:''}<span class="calendar-date">${day}</span><strong>${label}</strong>`;
         const back=otRec?`<span class="ot-flip-stars ${otRec.stars===2?'ot-best':'ot-good'}">${otRec.stars===2?'★':otRec.stars===1?'☆':'OT'}</span><strong>${otRec.stars===2?'Best OT':otRec.stars===1?'Good OT':'If OT'}</strong><b>+${money(otRec.singleNetGain)}</b><small>net</small>`:'';
@@ -584,7 +609,7 @@
     const reason=entry.row.personalLeaveReason||'illness';
     return {leaveType,leaveEntries,start:first.date,end:last.date,hours,reason};
   }
-  const leaveLabel=type=>type==='annual'?'Annual Leave':type==='sick'?'Personal Leave':type==='lsl'?'Long Service Leave':type==='lwop'?'Leave Without Pay':type==='easter'?'Easter Sunday additional leave':'Other Leave';
+  const leaveLabel=type=>type==="easter"?"Easter Sunday additional leave":type==='annual'?'Annual Leave':type==='sick'?'Personal Leave':type==='lsl'?'Long Service Leave':type==='lwop'?'Leave Without Pay':'Other Leave';
   function leaveReasonForEntry(e){return e?.row?.personalLeaveReason||'illness'}
   function leaveHoursForEntry(e){
     return PayCalc.leaveHoursUsed(e.row,e.date,e.cycle?.settings||current.settings);
@@ -737,7 +762,7 @@
         ${(()=>{const v=rosterVariation(row,date);return v.extension>0?`<div><span>Shift extension OT</span><strong>${v.extension.toFixed(2)} hrs</strong></div>`:''})()}
         ${(()=>{const v=rosterVariation(row,date);return v.forced>0?`<div><span>Built-in forced OT</span><strong>${v.forced.toFixed(2)} hrs</strong></div>`:''})()}
         ${row.code&&row.type!=='Off'&&!data?.leaveType?`<label class="calendar-partner-field"><span>Partner</span><input class="calendar-partner-input" type="text" list="partnerSuggestions" value="${String(row.partner||'').replace(/&/g,'&amp;').replace(/\"/g,'&quot;')}" placeholder="Add partner"></label>`:''}
-        ${row.actingSupervisor||row.hd?`<div><span>Higher duties</span><strong>${row.actingSupervisor?'Acting Transit Supervisor':'Yes'}</strong></div>`:''}
+        ${row.hd?`<div><span>Higher duties</span><strong>Yes</strong></div>`:''}
         ${row.offline?`<div><span>Offline shift</span><strong>Yes</strong></div>`:''}
         ${hasBookOff?`<div><span>Book-off</span><strong>${Number(row.bookOffHours).toFixed(2)} hrs</strong></div>`:''}
       </div>
@@ -914,13 +939,15 @@
       label:'Armadale · Senior Transit',
       cycleAnchor:'2026-08-09',
       lineCount:6,
+      // Key patterns by physical roster line: Line 3 on 4–17 October 2026
+      // advances into the two morning fortnights from 18 October to 14 November.
       pattern:{
-        1:['X','X','','','','X','X','X','X','X','X','','',''],
-        2:['','','','X','X','X','X','X','','','X','X','X',''],
-        3:['','M','M','M','M','','','','','','M','M','M','M'],
-        4:['M','','','','M','M','M','M','M','','','','X','X'],
-        5:['X','X','X','X','','','','','X','X','X','X','',''],
-        6:['','X','X','X','X','X','','','','','','X','X','X']
+        1:['','X','X','X','X','X','','','','','','X','X','X'],
+        2:['X','X','','','','X','X','X','X','X','X','','',''],
+        3:['','','','X','X','X','X','X','','','X','X','X',''],
+        4:['','M','M','M','M','','','','','','M','M','M','M'],
+        5:['M','','','','M','M','M','M','M','','','','X','X'],
+        6:['X','X','X','X','','','','','X','X','X','X','','']
       }
     }
   };
@@ -1101,18 +1128,7 @@
     }).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
     return codes.map(code=>`<option value="${code}" ${code===selected?'selected':''}>${shiftOptionLabel(code)}</option>`).join('');
   };
-  const effectiveShiftCode=card=>{
-    const main=card.querySelector('.shift-code')?.value||'';
-    return main===OFFLINE_CODE
-      ? (card.querySelector('.offline-shift-code')?.value||card.dataset.effectiveShiftCode||'')
-      : main;
-  };
-  const syncCardShiftDisplay=card=>{
-    const code=effectiveShiftCode(card);
-    const face=card.querySelector('.shift-face-code');
-    if(face)face.textContent=code?(/^\d+$/.test(code)?`T${code}`:code):'OFF';
-  };
-  const opts=(selected,line,date=null)=>{
+  const opts=(selected,line,date=null,includeOffline=false)=>{
     const group=date?PayCalc.dayGroup(date.getDay()):null;
     const normal=Object.keys(SHIFT_DATA)
       .filter(code=>{
@@ -1123,8 +1139,8 @@
         return Boolean(times[0]&&times[1]);
       })
       .sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
-    const codes=['',OFFLINE_CODE,...normal,...leaveOrder.filter(code=>SHIFT_DATA[code])];
-    return codes.map(code=>`<option value="${code}" ${code===selected?'selected':''}>${shiftOptionLabel(code)}</option>`).join('');
+    const codes=['',...(includeOffline?[OFFLINE_CODE]:[]),...normal,...leaveOrder.filter(code=>SHIFT_DATA[code])];
+    return codes.map(code=>`<option value="${code}" ${code===selected?'selected':''}>${code===OFFLINE_CODE?'Off-Line Shift':shiftOptionLabel(code)}</option>`).join('');
   };
   const toast=text=>{const el=$('#toast');el.textContent=text;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),1600)};
 
@@ -1139,9 +1155,10 @@
   let calendarCursor=new Date();
   calendarCursor=new Date(calendarCursor.getFullYear(),calendarCursor.getMonth(),1);
 
-  const stringSettings=new Set(['loadingHistoryYear','loadingHistoryHours','loadingHistoryPaid','rateSource','employmentRole','toCommencementDate','fcoAppointmentDate','stoPromotionDate','previousRoleBeforeSto','classification','employeeName','serviceNumber','customPublicHolidays','homeLine','rosterLineAnchorDate']);
+  const stringSettings=new Set(['mileagePayg','mileagePriorKm','supervisorRateEffective','loadingHistoryYear','loadingHistoryHours','loadingHistoryPaid','rateSource','employmentRole','toCommencementDate','fcoAppointmentDate','stoPromotionDate','previousRoleBeforeSto','classification','employeeName','serviceNumber','customPublicHolidays','homeLine','rosterLineAnchorDate']);
   const boolSettings=new Set(['classificationOverride']);
   const normaliseSettings=raw=>Object.fromEntries(Object.keys(defaults).map(k=>{
+    if(k==='mileagePayg'&&(!raw?.[k]||raw[k]==='unconfirmed'))return [k,'full'];
     if(stringSettings.has(k))return [k,String(raw?.[k]??defaults[k])];
     if(boolSettings.has(k))return [k,Boolean(raw?.[k]??defaults[k])];
     return [k,Number(raw?.[k]??defaults[k])];
@@ -1194,6 +1211,20 @@
     window.scrollTo({top:0,behavior:'smooth'});
   }
 
+  function effectiveRosterLine(card){
+    return card.querySelector('.worked-line').value||current.settings.homeLine;
+  }
+
+  const effectiveShiftCode=card=>{
+    const main=card.querySelector('.shift-code')?.value||'';
+    return main===OFFLINE_CODE?(card.querySelector('.offline-shift-code')?.value||card.dataset.effectiveShiftCode||''):main;
+  };
+  const syncCardShiftDisplay=card=>{
+    const code=effectiveShiftCode(card);
+    const face=card.querySelector('.shift-face-code');
+    if(face)face.textContent=code?(/^\d+$/.test(code)?`T${code}`:code):'OFF';
+  };
+
   function refreshShiftOptions(card,date,selected=''){
     const line=rosterControl(card,'.worked-line')?.value||current.settings.homeLine;
     const select=card.querySelector('.shift-code');
@@ -1211,7 +1242,7 @@
       })())
     );
 
-    select.innerHTML=opts(isSavedOffline?OFFLINE_CODE:(validSelected?selected:''),line,date);
+    select.innerHTML=opts(isSavedOffline?OFFLINE_CODE:(validSelected?selected:''),line,date,true);
     select.value=isSavedOffline?OFFLINE_CODE:(validSelected?selected:'');
 
     const isOffline=line!==current.settings.homeLine;
@@ -1257,25 +1288,24 @@
     return missing>0?{scheduledStart:nominal[0],scheduledFinish:nominal[1],scheduledMinutes:scheduled,workedMinutes:worked,missingHours:missing/60}:null;
   }
   function openBookOffChoice(card,date){
-    // Off-line cards retain OFFLINE in the visible picker, so compare their
-    // entered times against the actual selected operational shift instead.
+    const code=effectiveShiftCode(card);
     const actualStart=rosterControl(card,'.start-time')?.value||'';
     const actualFinish=rosterControl(card,'.finish-time')?.value||'';
     const diff=bookOffDifference(card,date,actualStart,actualFinish);
     if(!diff)return;
-    pendingBookOff={card,date,actualStart,actualFinish,...diff};
-    $('#bookOffAnnual').hidden=!(SHIFT_DATA[effectiveShiftCode(card)]?.training||SHIFT_DATA[effectiveShiftCode(card)]?.admin);
+    pendingBookOff={card,date,code,actualStart,actualFinish,...diff};
     const summary=$('#bookOffSummary');
     if(summary)summary.innerHTML=`<strong>${diff.missingHours.toFixed(2)}h difference detected</strong><small>Rostered ${diff.scheduledStart}–${diff.scheduledFinish} • Entered ${actualStart}–${actualFinish}</small>`;
+    $('#bookOffLeaveType').value=card.dataset.bookOffLeaveType==='annual'?'annual':'sick';
     $('#bookOffSheet').hidden=false;
   }
   function closeBookOffChoice(){if($('#bookOffSheet'))$('#bookOffSheet').hidden=true;pendingBookOff=null}
-  function confirmBookOff(leaveType='sick'){
+  function confirmBookOff(){
     if(!pendingBookOff)return;
     const {card,scheduledStart,scheduledFinish,missingHours}=pendingBookOff;
     const data=SHIFT_DATA[effectiveShiftCode(card)];
     card.dataset.bookOffHours=String(data?.training||data?.admin?Math.round(missingHours*100)/100:missingHours);
-    card.dataset.bookOffLeaveType=leaveType;
+    card.dataset.bookOffLeaveType=$('#bookOffLeaveType').value;
     card.dataset.bookOffLeaveReason='illness';
     card.dataset.scheduledStart=scheduledStart;
     card.dataset.scheduledFinish=scheduledFinish;
@@ -1357,9 +1387,9 @@
     }
     if(force||!start.value||!finish.value){start.value=times[0];finish.value=times[1]}
     if(type.value==='Off') type.value='Rostered';
-    if(data.autoHigherDuties&&hd.value!=='supervisor') hd.value='yes';
+    if(data.autoHigherDuties) hd.value='yes';
     label.textContent=data.leaveType?`${data.name} • ${data.defaultHours||10} paid hours`:`${data.name} • ${data.location?data.location+' • ':''}${start.value}–${finish.value}`;
-    const selectedData=SHIFT_DATA[card.querySelector('.shift-code')?.value];
+    const selectedData=SHIFT_DATA[effectiveShiftCode(card)];
     const leaveField=rosterControl(card,'.leave-hours-field');
     const annualPartField=rosterControl(card,'.annual-leave-portion-field');
     const personalReasonField=rosterControl(card,'.personal-leave-reason-field');
@@ -1373,8 +1403,6 @@
     const code=effectiveShiftCode(card);
     const rowType=rosterControl(card,'.shift-type')?.value||'';
     const isOvertime=rowType==='Picked-up OT'||rowType==='Overtime';
-    // An Off day can retain its previous code for reference, but it must still
-    // look and behave as off rather than as an active rostered shift.
     const hasRosterEntry=Boolean(code)&&rowType!=='Off';
     card.dataset.entered=String(hasRosterEntry);
     card.classList.toggle('roster-unentered',!hasRosterEntry);
@@ -1401,8 +1429,8 @@
 
   let activeShiftDetailsPortal=null;
 
-  // Shift details are temporarily moved into the modal on small screens. Use
-  // this accessor whenever a roster control may currently live in that modal.
+  // Shift details move into the modal while it is open. Use this accessor for
+  // roster controls so card updates and calculations keep reading those fields.
   function rosterControl(card,selector){
     return card?.querySelector(selector)||
       (activeShiftDetailsPortal?.card===card
@@ -1504,6 +1532,7 @@
         row.earlyStartHours=0;row.additionalHours=0;
       }
       const card=document.createElement('article');card.className='day-card roster-control-module';card.dataset.entered=String(Boolean(row.entered??row.code));
+      if(row.offlineShiftCode)card.dataset.effectiveShiftCode=row.offlineShiftCode;
       // Unentered cards always follow the CURRENT Home line.  A worked line is
       // only sticky after the user has actually entered a shift; otherwise an old
       // home-line value can make blank cards keep showing another line's shifts.
@@ -1520,7 +1549,7 @@
       card.dataset.customRosterCode=SHIFT_DATA[row.code]?.training||SHIFT_DATA[row.code]?.admin?row.code:'';
       card.innerHTML=`<div class="day-head"><div><b>${date.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})}</b><small>Day ${i+1}</small></div><span class="day-pay">$0.00</span></div>
       <div class="day-main">
-        <label class="shift-picker"><span class="shift-face-code">${row.code?(/^\d+$/.test(row.code)?`T${row.code}`:row.code):'OFF'}</span><select class="shift-code" aria-label="Select shift">${opts(row.code,initialLine,date)}</select></label>
+        <label class="shift-picker"><span class="shift-face-code">${(row.offlineShiftCode||row.code)?(/^\d+$/.test(row.offlineShiftCode||row.code)?`T${row.offlineShiftCode||row.code}`:row.offlineShiftCode||row.code):'OFF'}</span><select class="shift-code" aria-label="Select shift">${opts(row.offlineShiftCode?OFFLINE_CODE:row.code,initialLine,date,true)}</select></label>
         <button type="button" class="ot-toggle plain-roster-action ${row.type==='Picked-up OT'?'active':''}">OT</button><button type="button" class="details-button plain-roster-action" aria-label="Shift details">•••</button>
       </div>
       <div class="shift-time">Choose a shift to show the default time.</div>
@@ -1529,7 +1558,7 @@
         <div class="roster-detail-sheet-head"><div><span class="eyebrow">Shift details</span><strong>${date.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})}</strong></div><button type="button" class="roster-detail-close" aria-label="Close shift details">×</button></div>
         <div class="form-grid two">
           <label>Worked line<select class="worked-line">${rosterLineOptions(initialLine)}</select></label>
-          <label class="offline-shift-wrap" hidden>Off-Line Shift<select class="offline-shift-code"><option value="">Select an off-line shift</option></select></label>
+          <label class="offline-shift-wrap" hidden>Off-Line Shift<select class="offline-shift-code"></select></label>
           <label class="offline-reason-wrap" ${initialLine!==current.settings.homeLine?'':'hidden'}>Offline arrangement<select class="offline-reason"><option value="directed" ${(row.offlineReason||'directed')==='directed'?'selected':''}>Directed / rostered offline</option><option value="cost-neutral" ${row.offlineReason==='cost-neutral'?'selected':''}>Mutual exchange / cost neutral</option></select></label>
           <label>Type<select class="shift-type">
             <option ${row.type==='Rostered'?'selected':''}>Rostered</option>
@@ -1538,7 +1567,8 @@
             <option ${row.type==='Off'?'selected':''}>Off</option>
           </select></label>
           <label>Partner<input class="shift-partner" type="text" list="partnerSuggestions" value="${String(row.partner||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;')}" placeholder="Optional"></label>
-          <label>Higher duties<select class="higher-duties"><option value="no" ${row.hd||row.actingSupervisor?'':'selected'}>No</option><option value="yes" ${row.hd&&!row.actingSupervisor?'selected':''}>Yes</option><option value="supervisor" ${row.actingSupervisor?'selected':''}>Acting Transit Supervisor</option></select></label>
+          <label>Higher duties<select class="higher-duties"><option value="no" ${row.hd?'':'selected'}>No</option><option value="yes" ${row.hd?'selected':''}>Yes</option></select></label>
+          <label>Acting supervisor (picked-up OT)<input type="checkbox" class="acting-supervisor" ${row.actingSupervisor?'checked':''}></label>
           <label>Start<input class="start-time" type="time" value="${row.start||''}"></label>
           <label hidden>Posted start<input class="posted-start" type="time"></label>
           <label hidden>Posted finish<input class="posted-finish" type="time"></label>
@@ -1554,16 +1584,6 @@
         </div>
       </div>`;
       wrap.appendChild(card);
-      const offlineWrap=card.querySelector('.offline-shift-wrap');
-      const offlineSelect=card.querySelector('.offline-shift-code');
-      if(row.offlineShiftCode){
-        card.dataset.effectiveShiftCode=row.offlineShiftCode;
-        if(offlineWrap)offlineWrap.hidden=false;
-        if(offlineSelect){
-          offlineSelect.innerHTML=`<option value="">Select an off-line shift</option>${allNetworkShiftOptions(row.offlineShiftCode,date)}`;
-          offlineSelect.value=row.offlineShiftCode;
-        }
-      }
 
       let settleOfflineShiftSelection=()=>{};
       const closeRosterDetails=()=>{
@@ -1574,6 +1594,15 @@
       card.querySelector('.roster-detail-close').onclick=closeRosterDetails;
       card.querySelector('.roster-detail-backdrop').onclick=closeRosterDetails;
       card.querySelector('.ot-toggle').onclick=()=>{const type=rosterControl(card,'.shift-type'),btn=card.querySelector('.ot-toggle');if(!effectiveShiftCode(card)){toast('Select a shift first');return}const on=type.value==='Picked-up OT';type.value=on?'Rostered':'Picked-up OT';btn.classList.toggle('active',!on);card.dataset.entered='true';updateRosterCardState(card);syncCurrentFromUI();recalculate()};
+      const offlineWrap=card.querySelector('.offline-shift-wrap'),offlineSelect=card.querySelector('.offline-shift-code');
+      if(row.offlineShiftCode){
+        card.dataset.effectiveShiftCode=row.offlineShiftCode;
+        if(offlineWrap)offlineWrap.hidden=false;
+        if(offlineSelect){
+          offlineSelect.innerHTML=`<option value="">Select an off-line shift</option>${allNetworkShiftOptions(row.offlineShiftCode,date)}`;
+          offlineSelect.value=row.offlineShiftCode;
+        }
+      }
       const shiftCodeSelect=card.querySelector('.shift-code');
       const handleShiftCodeChange=()=>{
         const main=card.querySelector('.shift-code').value;
@@ -1581,8 +1610,6 @@
         const offlineSelect=card.querySelector('.offline-shift-code');
         if(main===OFFLINE_CODE){
           const type=rosterControl(card,'.shift-type');
-          // Selecting an actual off-line shift is work, not an off day. Start
-          // it as rostered; users can still change it to Picked-up OT if needed.
           if(type&&type.value==='Off')type.value='Rostered';
           card.dataset.offline='true';
           card.dataset.entered='false'; // no effective shift until a real code is chosen
@@ -1631,9 +1658,6 @@
           updateRosterCardState(card);
           return;
         }
-        // iOS can apply the select's final value after its change event has
-        // finished. At that point the shift is valid, so make the compact card
-        // agree with the picker instead of leaving its controls hidden.
         const isOvertime=rosterControl(card,'.shift-type')?.value==='Picked-up OT';
         card.dataset.entered='true';
         card.classList.remove('roster-unentered','shift-off');
@@ -1696,9 +1720,6 @@
       };
       const reconcileOfflineCard=()=>{
         if(!card.isConnected||!SHIFT_DATA[offlineShiftSelect.value])return;
-        // Explicitly reconcile the visual state after the details sheet has
-        // settled. This prevents a valid off-line code being left in the
-        // blank-card layout on mobile.
         card.dataset.effectiveShiftCode=offlineShiftSelect.value;
         card.dataset.entered='true';
         const type=rosterControl(card,'.shift-type')?.value||'';
@@ -1714,15 +1735,11 @@
       settleOfflineShiftSelection=()=>{
         const code=offlineShiftSelect.value;
         if(!SHIFT_DATA[code])return;
-        // A real selection applies that shift's rostered defaults. Closing the
-        // details modal is not a new selection and must preserve edited times.
         if(code!==lastSettledOfflineCode){
           handleOfflineShiftChange({target:offlineShiftSelect});
           lastSettledOfflineCode=code;
         }
         requestAnimationFrame(reconcileOfflineCard);
-        // On iOS a select can emit its final event after the next frame.
-        // Reconcile once more after the native picker is fully dismissed.
         setTimeout(reconcileOfflineCard,120);
       };
       offlineShiftSelect.oninput=settleOfflineShiftSelection;
@@ -1739,7 +1756,7 @@
         syncCurrentFromUI();
         recalculate();
       };
-      card.querySelectorAll('.shift-type,.higher-duties,.ph-benefit,.ph-ordinary-day,.offline-reason,.personal-leave-reason').forEach(el=>el.onchange=()=>{card.dataset.entered='true';updateRosterCardState(card);syncCurrentFromUI();recalculate()});
+      card.querySelectorAll('.shift-type,.higher-duties,.acting-supervisor,.ph-benefit,.ph-ordinary-day,.offline-reason,.personal-leave-reason').forEach(el=>el.onchange=()=>{card.dataset.entered='true';updateRosterCardState(card);syncCurrentFromUI();recalculate()});
       card.querySelectorAll('.leave-hours,.annual-leave-hours,.leave-commencement-date,.ph-ordinary-hours,.shift-partner').forEach(el=>el.oninput=()=>{card.dataset.entered='true';updateRosterCardState(card);syncCurrentFromUI();recalculate()});
       const manualTime=()=>{
         const code=effectiveShiftCode(card);
@@ -1806,9 +1823,10 @@
     resolveAgreementSettings();
     current.days=$$('.day-card').map(card=>({
       code:effectiveShiftCode(card),
+      offlineShiftCode:card.querySelector('.shift-code').value===OFFLINE_CODE?effectiveShiftCode(card):'',
       type:rosterControl(card,'.shift-type')?.value||'Off',
       hd:rosterControl(card,'.higher-duties')?.value==='yes',
-      actingSupervisor:rosterControl(card,'.higher-duties')?.value==='supervisor',
+      actingSupervisor:Boolean(rosterControl(card,'.acting-supervisor')?.checked),
       start:rosterControl(card,'.start-time')?.value||'',
       finish:rosterControl(card,'.finish-time')?.value||'',
       earlyStartHours:0,
@@ -1821,7 +1839,6 @@
       phBenefit:rosterControl(card,'.ph-benefit')?.value||'lieu',
       workedRosterLine:rosterControl(card,'.worked-line')?.value||current.settings.homeLine,
       offline:(rosterControl(card,'.worked-line')?.value||current.settings.homeLine)!==current.settings.homeLine,
-      offlineShiftCode:card.querySelector('.shift-code').value===OFFLINE_CODE?effectiveShiftCode(card):'',
       offlineReason:rosterControl(card,'.offline-reason')?.value||'directed',
       partner:rosterControl(card,'.shift-partner')?.value.trim()||'',
       personalLeaveReason:rosterControl(card,'.personal-leave-reason')?.value||'illness',
@@ -1901,7 +1918,7 @@
     details.forEach(item=>{
       const date=parseDate(item.date),row=document.createElement('button');
       row.type='button';row.className='allowance-audit-row';row.dataset.dayIndex=String(item.dayIndex);
-      row.innerHTML=`<span><b>${date.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})}</b><small>${item.code||'Shift'} • ${Number(item.distance||0).toFixed(2)} km @ ${money(item.rate)}/km • ${esc(item.distanceMeta?.status||'Distance source unverified')}</small></span><strong>${money(item.amount)}</strong>`;
+      row.innerHTML=`<span><b>${date.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})}</b><small>${item.code||'Shift'} • ${Number(item.distance||0).toFixed(2)} km @ ${money(item.rate)}/km • ${esc(item.distanceMeta?.status||'Distance source unverified')} • Withholding unverified</small></span><strong>${money(item.amount)}</strong>`;
       if(cycleStart===current.startDate)row.onclick=()=>openRosterDay(item.dayIndex);else row.classList.add('read-only-audit');
       list.appendChild(row);
     });
@@ -1943,6 +1960,8 @@
   }
 
   function renderLeaveAudit(result){
+    const mileageLabel=$('#mileagePaygStatus');
+    mileageLabel.textContent=result.reimbursements?'Mileage · PAYG '+result.mileagePayg.status:'Mileage';
     const panel=$('#leaveCalculationAudit');if(!panel)return;
     panel.innerHTML=(result.annualLeaveDetails||[]).map(item=>`<div>${esc(item.date)}: ${item.hours} hrs × ${money(item.baseRate)} base + ${item.hours} hrs × $${Number(item.loadingRate).toFixed(6)} loading = ${money(item.amount)}${item.capped?' (cap applied)':''}</div>`).join('')+`<div>Pre-tax packaging: ${money(result.deductions?.salaryPackaging)}; pre-tax super: ${money(result.deductions?.superPreTax)}; post-tax deductions: ${money(result.deductions?.postTax)}</div>`+(result.calculationWarnings||[]).map(message=>`<p>${esc(message)}</p>`).join('');
   }
@@ -1979,7 +1998,7 @@
           : `${d.name} • ${row.start}–${row.finish}${earlyText}${addText}${forcedText}`;
       }
     });
-    $('#workedPay').textContent=money(latestResult.breakdown.workedPay);$('#publicHolidayPay').textContent=money(latestResult.breakdown.publicHolidayPay);renderPublicHolidayBreakdown(latestResult.publicHolidayDetails);$('#annualLeavePay').textContent=money(latestResult.breakdown.annualLeavePay);$('#sickLeavePay').textContent=money(latestResult.breakdown.sickLeavePay);$('#lslPay').textContent=money(latestResult.breakdown.lslPay);$('#easterLeavePay').textContent=money(latestResult.breakdown.easterLeavePay);$('#lwopPay').textContent=money(latestResult.breakdown.lwopPay);$('#extrasPay').textContent=money(latestResult.breakdown.extrasPay);renderAllowanceBreakdown(latestResult.allowanceDetails);$('#reimbursementsPay').textContent=money(latestResult.reimbursements);renderReimbursementBreakdown(latestResult.reimbursementDetails);$('#additionalHoursPay').textContent=money(latestResult.breakdown.additionalHoursPay);$('#gross').textContent=money(latestResult.gross);
+    $('#easterLeavePay').textContent=money(latestResult.breakdown.easterLeavePay);$('#workedPay').textContent=money(latestResult.breakdown.workedPay);$('#publicHolidayPay').textContent=money(latestResult.breakdown.publicHolidayPay);renderPublicHolidayBreakdown(latestResult.publicHolidayDetails);$('#annualLeavePay').textContent=money(latestResult.breakdown.annualLeavePay);$('#sickLeavePay').textContent=money(latestResult.breakdown.sickLeavePay);$('#lslPay').textContent=money(latestResult.breakdown.lslPay);$('#lwopPay').textContent=money(latestResult.breakdown.lwopPay);$('#extrasPay').textContent=money(latestResult.breakdown.extrasPay);renderAllowanceBreakdown(latestResult.allowanceDetails);$('#reimbursementsPay').textContent=money(latestResult.reimbursements);renderReimbursementBreakdown(latestResult.reimbursementDetails);$('#additionalHoursPay').textContent=money(latestResult.breakdown.additionalHoursPay);$('#gross').textContent=money(latestResult.gross);
     $('#taxable').textContent=money(latestResult.taxable);
     $('#tax').textContent=money(latestResult.tax);
     $('#hours').textContent=latestResult.hours.toFixed(1);
@@ -2001,7 +2020,7 @@
     if(!button)return;
     const id=`cycle-${current.startDate}`;
     const exists=AppStorage.loadCycles().some(c=>c.id===id);
-    button.textContent='Save Pay Cycle';
+    button.textContent=exists?'Update Pay Cycle':'Save Pay Cycle';
   }
 
   function saveCurrent(){
@@ -2029,524 +2048,6 @@
     AppStorage.saveCycles(cycles);
     toast(index>=0?'Pay cycle updated':'Pay cycle saved');
     renderHomeDashboard();
-  }
-
-  let rosterScanStream=null, rosterScanMode='current', pendingRosterScan=null;
-
-  function stopRosterCamera(){
-    if(rosterScanStream){rosterScanStream.getTracks().forEach(t=>t.stop());rosterScanStream=null}
-    const video=$('#rosterScanVideo');if(video)video.srcObject=null;
-  }
-  function closeRosterScanner(){stopRosterCamera();if($('#rosterScanSheet'))$('#rosterScanSheet').hidden=true}
-  async function openRosterScanner(mode='current'){
-    rosterScanMode=mode;pendingRosterScan=null;
-    const sheet=$('#rosterScanSheet'),status=$('#rosterScanStatus');if(!sheet)return;
-    sheet.hidden=false;status.textContent='Starting camera…';
-    try{
-      if(!navigator.mediaDevices?.getUserMedia)throw new Error('Camera access is not available in this browser.');
-      rosterScanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false});
-      const video=$('#rosterScanVideo');video.srcObject=rosterScanStream;await video.play();video.hidden=false;const canvas=$('#rosterScanCanvas');if(canvas)canvas.hidden=true;status.textContent='Camera ready';
-    }catch(err){status.textContent=err?.message||'Unable to open camera.'}
-  }
-  function normaliseOcrToken(value){return String(value||'').toUpperCase().replace(/[–—]/g,'-').replace(/[^A-Z0-9/-]/g,'').trim()}
-  function validScanCodes(){return new Set(Object.keys(SHIFT_DATA||{}).map(k=>String(k).toUpperCase()))}
-  function allowedRosterScanCodes(valid=validScanCodes()){
-    const home=String(current.settings.homeLine||'').trim().toUpperCase();
-    if(!home)return valid;
-    const homeCodes=new Set(Object.entries(SHIFT_DATA||{}).filter(([code,data])=>{
-      const line=String(data?.line||'').toUpperCase(),designated=String(data?.designatedLine||'').toUpperCase();
-      return valid.has(String(code).toUpperCase())&&(line===home||designated===home);
-    }).map(([code])=>String(code).toUpperCase()));
-    // If the saved home line has no matching reference data, keep scanning rather
-    // than silently rejecting every code.
-    return homeCodes.size?homeCodes:valid;
-  }
-  function scanCodeForToken(value,valid=validScanCodes()){
-    // Roster print-outs sometimes add a label such as "-ACT" to the actual
-    // ShiftMate code. The scanner imports only the known ShiftMate code; it
-    // deliberately does not read or use the printed start and finish times.
-    const raw=normaliseOcrToken(value);
-    if(!raw)return'';
-    const bases=[raw,raw.replace(/-?ACT(?:UALS?)?$/,''),raw.replace(/-?ROSTER(?:ED)?$/,'')]
-      .filter(Boolean);
-    for(const base of bases){
-      if(valid.has(base))return base;
-      // These are the limited, common OCR look-alikes seen in roster codes.
-      // A correction is accepted only when it resolves to an actual app code.
-      const corrected=base.replace(/[IL]/g,'1').replace(/O/g,'0').replace(/S/g,'5').replace(/Z/g,'2').replace(/B/g,'8');
-      if(valid.has(corrected))return corrected;
-    }
-    return'';
-  }
-  function scanTargetRowY(words){
-    const employee=String(current.settings.employeeName||'').trim().toUpperCase();
-    const service=String(current.settings.serviceNumber||'').trim();
-    const clean=(words||[]).filter(w=>Number(w.confidence??w.conf??0)>25).map(w=>({
-      token:normaliseOcrToken(w.text),box:w.bbox||w.box||{x0:0,y0:0,x1:0,y1:0}
-    }));
-    const cy=w=>(w.box.y0+w.box.y1)/2;
-    let matches=service?clean.filter(w=>w.token===normaliseOcrToken(service)):[];
-    if(!matches.length&&employee){
-      const nameParts=employee.split(/\s+/).map(normaliseOcrToken).filter(x=>x.length>2);
-      matches=clean.filter(w=>nameParts.includes(w.token));
-    }
-    return matches.length?matches.reduce((sum,w)=>sum+cy(w),0)/matches.length:null;
-  }
-  const OCR_MONTHS={JANUARY:0,FEBRUARY:1,MARCH:2,APRIL:3,MAY:4,JUNE:5,JULY:6,AUGUST:7,SEPTEMBER:8,OCTOBER:9,NOVEMBER:10,DECEMBER:11,
-                    JAN:0,FEB:1,MAR:2,APR:3,JUN:5,JUL:6,AUG:7,SEP:8,SEPT:8,OCT:9,NOV:10,DEC:11};
-  const OCR_WEEKDAYS={SUN:0,SUNDAY:0,MON:1,MONDAY:1,TUE:2,TUES:2,TUESDAY:2,WED:3,WEDNESDAY:3,THU:4,THUR:4,THURS:4,THURSDAY:4,FRI:5,FRIDAY:5,SAT:6,SATURDAY:6};
-  function validOcrDate(d,m,y){
-    d=Number(String(d||'').replace(/[Oo]/g,'0').replace(/[Il]/g,'1'));
-    m=Number(String(m||'').replace(/[Oo]/g,'0').replace(/[Il]/g,'1'));
-    y=Number(String(y||'').replace(/[Oo]/g,'0').replace(/[Il]/g,'1'));
-    if(y<100)y+=2000;
-    const x=new Date(y,m-1,d);
-    return x.getFullYear()===y&&x.getMonth()===m-1&&x.getDate()===d?x:null;
-  }
-  function parseOcrDateToken(text,yearHint){
-    const t=String(text||'').trim();
-    let m=t.match(/\b(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?\b/);
-    if(m)return validOcrDate(m[1],m[2],m[3]||yearHint);
-    m=t.match(/\b(\d{1,2})\s*([A-Za-z]{3,9})(?:\s+(\d{2,4}))?\b/);
-    if(!m)return null;
-    const mon=OCR_MONTHS[String(m[2]).toUpperCase()];
-    return mon===undefined?null:validOcrDate(m[1],mon+1,m[3]||yearHint);
-  }
-  function detectPeriodEnd(text,words=[]){
-    const raw=String(text||'');
-    const norm=raw.replace(/[–—]/g,'-').replace(/\s+/g,' ').trim();
-
-    // Strongest evidence first: explicit pay-period or period-end labels.
-    let m=norm.match(/PAY\s*PER(?:I|1|L)?OD\s*:?\s*([0-9OoIl]{1,2})\s*[\/.\-]\s*([0-9OoIl]{1,2})\s*[\/.\-]\s*([0-9OoIl]{2,4})\s*(?:TO|T0|-)\s*([0-9OoIl]{1,2})\s*[\/.\-]\s*([0-9OoIl]{1,2})\s*[\/.\-]\s*([0-9OoIl]{2,4})/i);
-    if(m){const pe=validOcrDate(m[4],m[5],m[6]);if(pe)return pe}
-    m=norm.match(/(?:PERIOD\s*END|\bPE\b)\s*[:\-]?\s*([0-9OoIl]{1,2})\s*[\/.\-]?\s*([0-9OoIl]{1,2})\s*[\/.\-]?\s*([0-9OoIl]{2,4})/i);
-    if(m){const pe=validOcrDate(m[1],m[2],m[3]);if(pe)return pe}
-    m=norm.match(/\bPE\s*([0-9OoIl]{2})([0-9OoIl]{2})([0-9OoIl]{2,4})\b/i);
-    if(m){const pe=validOcrDate(m[1],m[2],m[3]);if(pe)return pe}
-
-    const explicitYears=[...norm.matchAll(/\b(20\d{2})\b/g)].map(x=>Number(x[1]));
-    const baseYear=explicitYears[0]||new Date().getFullYear();
-    const observations=[];
-    const pushObs=(day,month,year,weekday=null)=>{
-      day=Number(String(day||'').replace(/[Oo]/g,'0').replace(/[Il]/g,'1'));
-      month=Number(String(month||'').replace(/[Oo]/g,'0').replace(/[Il]/g,'1'));
-      if(day<1||day>31||month<1||month>12)return;
-      const years=year?[Number(String(year).replace(/[Oo]/g,'0').replace(/[Il]/g,'1'))]:[baseYear-1,baseYear,baseYear+1];
-      years.forEach(y=>{
-        if(y<100)y+=2000;
-        const d=validOcrDate(day,month,y);if(!d)return;
-        if(weekday!==null&&d.getDay()!==weekday)return;
-        observations.push(d);
-      });
-    };
-
-    // Numeric dates: dd/mm/yyyy, dd/mm/yy and dd/mm. Weekday prefix is optional.
-    for(const x of norm.matchAll(/(?:(SUN(?:DAY)?|MON(?:DAY)?|TUE(?:S|SDAY)?|WED(?:NESDAY)?|THU(?:R|RS|RSDAY)?|FRI(?:DAY)?|SAT(?:URDAY)?)\s*,?\s*)?([0-9OoIl]{1,2})\s*[\/.\-]\s*([0-9OoIl]{1,2})(?:\s*[\/.\-]\s*([0-9OoIl]{2,4}))?/ig)){
-      const wd=x[1]?OCR_WEEKDAYS[String(x[1]).toUpperCase()]:null;
-      pushObs(x[2],x[3],x[4]||null,wd);
-    }
-    // Written dates: Sun 23 Aug, 23 Aug 2026, Sun, 19 April 2026.
-    for(const x of norm.matchAll(/(?:(SUN(?:DAY)?|MON(?:DAY)?|TUE(?:S|SDAY)?|WED(?:NESDAY)?|THU(?:R|RS|RSDAY)?|FRI(?:DAY)?|SAT(?:URDAY)?)\s*,?\s*)?([0-9OoIl]{1,2})\s+([A-Z]{3,9})(?:\s+(20\d{2}|\d{2}))?/ig)){
-      const mon=OCR_MONTHS[String(x[3]).toUpperCase()];if(mon===undefined)continue;
-      const wd=x[1]?OCR_WEEKDAYS[String(x[1]).toUpperCase()]:null;
-      pushObs(x[2],mon+1,x[4]||null,wd);
-    }
-    // Individual OCR words can preserve a date that the joined text mangles.
-    (words||[]).forEach(w=>{
-      const t=String(w?.text||'');
-      const x=t.match(/([0-9OoIl]{1,2})[\/.\-]([0-9OoIl]{1,2})(?:[\/.\-]([0-9OoIl]{2,4}))?/);
-      if(x)pushObs(x[1],x[2],x[3]||null,null);
-    });
-
-    if(!observations.length)return null;
-    const uniq=[...new Map(observations.map(d=>[localISO(d),d])).values()];
-    const observedKeys=new Set(uniq.map(localISO));
-
-    // Score every plausible Sunday-started 14-day window. This tolerates OCR
-    // missing individual dates and naturally handles month/year rollovers.
-    const candidates=new Map();
-    uniq.forEach(d=>{
-      for(let offset=0;offset<14;offset++){
-        const start=addRosterDays(d,-offset);
-        if(start.getDay()!==0)continue;
-        const key=localISO(start);if(!candidates.has(key))candidates.set(key,start);
-      }
-    });
-    let best=null;
-    for(const start of candidates.values()){
-      const end=addRosterDays(start,13);
-      let hits=0;
-      for(let i=0;i<14;i++)if(observedKeys.has(localISO(addRosterDays(start,i))))hits++;
-      const seen=uniq.filter(d=>d>=start&&d<=end).sort((a,b)=>a-b);
-      if(!seen.length)continue;
-      const span=Math.round((seen[seen.length-1]-seen[0])/86400000);
-      // Require enough independent evidence to avoid guessing from one tiny date fragment.
-      const strong=hits>=7 || (hits>=4&&span>=7) || (hits>=3&&span>=10);
-      if(!strong)continue;
-      const distance=Math.abs(end-new Date());
-      const score=hits*100+span*4-distance/86400000/365;
-      if(!best||score>best.score)best={end,score,hits,span};
-    }
-    return best?best.end:null;
-  }
-  function scanAssignmentsFromWords(words,periodEnd){
-    const valid=validScanCodes(),allowed=allowedRosterScanCodes(valid),start=addRosterDays(periodEnd,-13),assign=Array(14).fill('');
-    const cleanWords=(words||[])
-      .filter(w=>Number(w.confidence??w.conf??0)>25)
-      .map(w=>({...w,rawToken:normaliseOcrToken(w.text),token:scanCodeForToken(w.text,valid)||normaliseOcrToken(w.text),box:w.bbox||{x0:0,y0:0,x1:0,y1:0}}));
-    if(!cleanWords.length)return assign;
-
-    const cx=w=>(w.box.x0+w.box.x1)/2,cy=w=>(w.box.y0+w.box.y1)/2;
-    const heights=cleanWords.map(w=>Math.max(1,w.box.y1-w.box.y0)).sort((a,b)=>a-b);
-    const medianH=heights[Math.floor(heights.length/2)]||14;
-    const rowBand=Math.max(12,medianH*0.8);
-
-    // Group all OCR words into visual rows in the *native camera coordinate system*.
-    // This is safe only because each OCR pass has already been transformed back to native.
-    const rows=[];
-    [...cleanWords].sort((a,b)=>cy(a)-cy(b)).forEach(w=>{
-      let row=rows.find(r=>Math.abs(r.y-cy(w))<rowBand);
-      if(!row){row={y:cy(w),words:[]};rows.push(row)}
-      row.words.push(w);
-      row.y=row.words.reduce((sum,x)=>sum+cy(x),0)/row.words.length;
-    });
-    rows.forEach(r=>r.words.sort((a,b)=>a.box.x0-b.box.x0));
-
-    // Individual Actuals Rosters label a dedicated "Shift Code" column. Its
-    // left edge distinguishes codes from date numbers such as 20, 21 and 22,
-    // which are also valid ShiftMate code values on other roster formats.
-    const shiftCodeHeadings=cleanWords.filter(w=>w.token==='SHIFT'||w.token==='SHIFTCODE');
-    const listCodeColumnX=shiftCodeHeadings.length?Math.min(...shiftCodeHeadings.map(w=>w.box.x0))-Math.max(8,medianH*.5):null;
-    const actualsRoster=shiftCodeHeadings.length>0&&cleanWords.some(w=>w.token==='ACTUALS'||w.token==='ACTUALSROSTERS');
-
-    const dateForLine=line=>{
-      const hints=[periodEnd.getFullYear()-1,periodEnd.getFullYear(),periodEnd.getFullYear()+1];
-      for(const y of hints){
-        const d=parseOcrDateToken(line,y);
-        if(d&&d>=addRosterDays(start,-1)&&d<=addRosterDays(periodEnd,1))return d;
-      }
-      const m=String(line||'').match(/(?:SUN(?:DAY)?|MON(?:DAY)?|TUE(?:S|SDAY)?|WED(?:NESDAY)?|THU(?:R|RS|RSDAY)?|FRI(?:DAY)?|SAT(?:URDAY)?)\s*,?\s*([0-9OoIl]{1,2})\s+([A-Za-z]{3,9})(?:\s+(20\d{2}|\d{2}))?/i);
-      if(m){
-        const mon=OCR_MONTHS[String(m[2]).toUpperCase()];
-        if(mon!==undefined){
-          for(const y of (m[3]?[Number(m[3])]:hints)){
-            const d=validOcrDate(m[1],mon+1,y);
-            if(d&&d>=addRosterDays(start,-1)&&d<=addRosterDays(periodEnd,1))return d;
-          }
-        }
-      }
-      return null;
-    };
-
-    const readActualsRows=()=>{
-      const datedRows=rows.map(row=>{
-        const line=row.words.map(w=>String(w.text||'')).join(' ').replace(/\s+/g,' ').trim();
-        const d=dateForLine(line);if(!d)return null;
-        const idx=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);
-        if(idx<0||idx>13)return null;
-        const dateSide=row.words.filter(w=>listCodeColumnX===null||w.box.x0<listCodeColumnX);
-        const dateY=dateSide.length?dateSide.reduce((sum,w)=>sum+cy(w),0)/dateSide.length:row.y;
-        return {row,idx,dateY};
-      }).filter(Boolean);
-      datedRows.forEach(entry=>{
-        // Blank Actuals rows contain only their date. A code is accepted only
-        // from the Shift Code column and only when that date is its nearest
-        // date line. This safely handles the first row near the report heading.
-        const listYTol=Math.max(12,Math.min(24,medianH*1.4));
-        const codes=cleanWords.filter(w=>{
-          if(!allowed.has(w.token)||(listCodeColumnX!==null&&w.box.x0<listCodeColumnX)||Math.abs(cy(w)-entry.dateY)>listYTol)return false;
-          const nearest=datedRows.reduce((best,other)=>Math.abs(cy(w)-other.dateY)<Math.abs(cy(w)-best.dateY)?other:best,datedRows[0]);
-          return nearest===entry;
-        });
-        if(!codes.length)return;
-        codes.sort((a,b)=>a.box.x0-b.box.x0||Number(b.confidence??b.conf??0)-Number(a.confidence??a.conf??0));
-        assign[entry.idx]=codes[0].token;
-      });
-    };
-
-    // The individual Actuals Roster has one date per line and needs no person
-    // lookup or grid fitting. Keeping this path separate makes blank dates safe.
-    if(actualsRoster){readActualsRows();return assign}
-
-    // Date anchors that survived as individual OCR tokens. These are ideal for
-    // multi-person grid rosters because their x coordinate identifies a day column.
-    const dateWords=[];
-    cleanWords.forEach(w=>{
-      for(const y of [periodEnd.getFullYear()-1,periodEnd.getFullYear(),periodEnd.getFullYear()+1]){
-        const d=parseOcrDateToken(w.text,y);
-        if(d&&d>=start&&d<=periodEnd){dateWords.push({w,d});break}
-      }
-    });
-
-    // Locate the user's row. Prefer the exact service number because surnames and
-    // initials can appear elsewhere on dense multi-person rosters.
-    const targetY=scanTargetRowY(cleanWords);
-
-    // Detect whether date anchors form a horizontal grid header. Do not apply grid
-    // logic to individual/list rosters where dates run vertically down the page.
-    if(targetY!==null&&dateWords.length>=5){
-      const xs=dateWords.map(x=>cx(x.w)),ys=dateWords.map(x=>cy(x.w));
-      const xSpan=Math.max(...xs)-Math.min(...xs),ySpan=Math.max(...ys)-Math.min(...ys);
-      const gridLike=xSpan>Math.max(180,ySpan*2.2);
-      if(gridLike){
-        const dateIndex=d=>Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);
-        // A master roster repeats its 14 date columns for each team section.
-        // On a photographed monitor their x positions can drift slightly from one
-        // section to another, so use the complete header closest above the user's
-        // row instead of mixing the strongest labels from the entire page.
-        const headerBands=[];
-        [...dateWords].sort((a,b)=>cy(a.w)-cy(b.w)).forEach(a=>{
-          const y=cy(a.w),band=headerBands.find(b=>Math.abs(b.y-y)<Math.max(16,medianH*1.25));
-          if(band){band.items.push(a);band.y=band.items.reduce((sum,item)=>sum+cy(item.w),0)/band.items.length}
-          else headerBands.push({y,items:[a]});
-        });
-        const candidates=headerBands.map(b=>{
-          const byIndex=new Map();
-          b.items.forEach(a=>{
-            const idx=dateIndex(a.d);if(idx<0||idx>13)return;
-            const old=byIndex.get(idx);
-            if(!old||Number(a.w.confidence??a.w.conf??0)>Number(old.w.confidence??old.w.conf??0))byIndex.set(idx,a);
-          });
-          return {...b,byIndex};
-        }).filter(b=>b.byIndex.size>=5);
-        const nearest=candidates.sort((a,b)=>{
-          const distance=x=>x.y<=targetY?targetY-x.y:100000+Math.abs(targetY-x.y);
-          return distance(a)-distance(b)||b.byIndex.size-a.byIndex.size;
-        })[0];
-        const anchors=nearest?[...nearest.byIndex.entries()].sort((a,b)=>a[0]-b[0]).map(([idx,a])=>({idx,x:cx(a.w),w:a.w})):[];
-        if(anchors.length>=5){
-          // Estimate missing date-column centres from a robust linear fit across known anchors.
-          const n=anchors.length,sumI=anchors.reduce((s,a)=>s+a.idx,0),sumX=anchors.reduce((s,a)=>s+a.x,0);
-          const meanI=sumI/n,meanX=sumX/n;
-          const denom=anchors.reduce((s,a)=>s+(a.idx-meanI)**2,0)||1;
-          const step=anchors.reduce((s,a)=>s+(a.idx-meanI)*(a.x-meanX),0)/denom;
-          const base=meanX-step*meanI;
-          const colHalf=Math.max(18,Math.abs(step)*0.46);
-          const yTol=Math.max(12,Math.min(20,medianH*1.2));
-          for(let i=0;i<14;i++){
-            const x0=base+step*i;
-            // Only known shift codes are eligible. Time values are intentionally
-            // ignored: ShiftMate supplies the correct times after the code is loaded.
-            const candidates=cleanWords.filter(w=>allowed.has(w.token)&&Math.abs(cx(w)-x0)<=colHalf&&Math.abs(cy(w)-targetY)<=yTol)
-              .sort((a,b)=>Math.abs(cy(a)-targetY)-Math.abs(cy(b)-targetY)||Number(b.confidence??b.conf??0)-Number(a.confidence??a.conf??0));
-            if(candidates[0])assign[i]=candidates[0].token;
-          }
-          // If the grid path found anything, keep it. Empty cells remain unresolved/off
-          // for review; never borrow a code from a neighbouring row or column.
-          if(assign.some(Boolean))return assign;
-        }
-      }
-    }
-
-    // Individual/list roster: each visual row contains its own date and shift details.
-    // Parse the row date first, then accept only a known ShiftMate shift code from that row.
-    rows.forEach(row=>{
-      const line=row.words.map(w=>String(w.text||'')).join(' ').replace(/\s+/g,' ').trim();
-      const d=dateForLine(line);if(!d)return;
-      const idx=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(start.getFullYear(),start.getMonth(),start.getDate()))/86400000);
-      if(idx<0||idx>13)return;
-      // Blank Actuals rows have no table line. If OCR merges a nearby working
-      // row into that date's text, accept a code only when it shares the date
-      // line's vertical position as well as being in the Shift Code column.
-      const dateSide=row.words.filter(w=>listCodeColumnX===null||w.box.x0<listCodeColumnX);
-      const dateY=dateSide.length?dateSide.reduce((sum,w)=>sum+cy(w),0)/dateSide.length:row.y;
-      const listYTol=Math.max(6,Math.min(14,medianH*.75));
-      const codes=row.words.filter(w=>allowed.has(w.token)&&(listCodeColumnX===null||w.box.x0>=listCodeColumnX)&&Math.abs(cy(w)-dateY)<=listYTol);
-      if(!codes.length)return;
-      // Shift code is normally the first valid code after the date. If OCR has merged
-      // columns, confidence breaks ties; unknown tokens such as T20/T21 are ignored.
-      codes.sort((a,b)=>a.box.x0-b.box.x0||Number(b.confidence??b.conf??0)-Number(a.confidence??a.conf??0));
-      assign[idx]=codes[0].token;
-    });
-
-    return assign;
-  }
-
-  async function loadTesseract(){
-    if(window.Tesseract)return window.Tesseract;
-    await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';s.onload=resolve;s.onerror=()=>reject(new Error('Scanner engine could not be loaded. Check your internet connection.'));document.head.appendChild(s)});return window.Tesseract;
-  }
-
-  function makeScanVariant(source,sx,sy,sw,sh,targetW=2200,contrast=1.35){
-    const c=document.createElement('canvas');
-    const scale=Math.max(1,Math.min(4,targetW/Math.max(1,sw)));
-    c.width=Math.round(sw*scale);c.height=Math.round(sh*scale);
-    // Keep the crop transform on the canvas so OCR bounding boxes can be mapped
-    // back into the native camera frame before results from different passes merge.
-    c.__shiftMateScanTransform={sx,sy,sw,sh,scaleX:sw/c.width,scaleY:sh/c.height};
-    const x=c.getContext('2d',{willReadFrequently:true});
-    x.drawImage(source,sx,sy,sw,sh,0,0,c.width,c.height);
-    const im=x.getImageData(0,0,c.width,c.height),p=im.data;
-    for(let i=0;i<p.length;i+=4){
-      const y=.299*p[i]+.587*p[i+1]+.114*p[i+2];
-      const v=Math.max(0,Math.min(255,(y-128)*contrast+142));
-      p[i]=p[i+1]=p[i+2]=v;
-    }
-    x.putImageData(im,0,0);return c;
-  }
-
-  function mapOcrWordsToNative(words,transform){
-    const t=transform||{sx:0,sy:0,scaleX:1,scaleY:1};
-    return (Array.isArray(words)?words:[]).map(w=>{
-      const b=w?.bbox||{x0:0,y0:0,x1:0,y1:0};
-      return {...w,bbox:{
-        x0:t.sx+b.x0*t.scaleX,y0:t.sy+b.y0*t.scaleY,
-        x1:t.sx+b.x1*t.scaleX,y1:t.sy+b.y1*t.scaleY
-      }};
-    });
-  }
-
-  async function ocrRosterRegion(T,canvas,label,status){
-    const r=await T.recognize(canvas,'eng',{logger:m=>{
-      if(m.status==='recognizing text')status.textContent=`${label}… ${Math.round((m.progress||0)*100)}%`;
-    }});
-    const data=r.data||{};
-    return {...data,words:mapOcrWordsToNative(data.words,canvas.__shiftMateScanTransform),scanTransform:canvas.__shiftMateScanTransform||null};
-  }
-
-  function mergeScanWords(results){
-    // Every result is already expressed in native-camera coordinates. Deduplicate
-    // near-identical words from overlapping OCR passes so one pass cannot dominate.
-    const merged=[];
-    for(const w of results.flatMap(r=>Array.isArray(r?.words)?r.words:[])){
-      const b=w?.bbox||{x0:0,y0:0,x1:0,y1:0},cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,token=normaliseOcrToken(w.text);
-      if(!token)continue;
-      const dupe=merged.find(x=>x.__token===token&&Math.abs(x.__cx-cx)<12&&Math.abs(x.__cy-cy)<8);
-      if(dupe){if(Number(w.confidence??w.conf??0)>Number(dupe.confidence??dupe.conf??0))Object.assign(dupe,w,{__token:token,__cx:cx,__cy:cy});continue}
-      merged.push({...w,__token:token,__cx:cx,__cy:cy});
-    }
-    return merged;
-  }
-
-  function chooseScanPeriodEnd(results){
-    const found=[];
-    for(const r of results){
-      const pe=detectPeriodEnd(r?.text||'',r?.words||[]);
-      if(pe)found.push(pe);
-    }
-    if(!found.length)return null;
-    const counts=new Map();
-    found.forEach(d=>counts.set(localISO(d),(counts.get(localISO(d))||0)+1));
-    const best=[...counts.entries()].sort((a,b)=>b[1]-a[1])[0];
-    return best?parseLocalISO(best[0]):null;
-  }
-
-  function scanConfidence(assignments){
-    const filled=assignments.filter(Boolean).length;
-    return {filled,complete:filled===14,needsFallback:filled<14};
-  }
-
-  async function captureRosterScan(){
-    const video=$('#rosterScanVideo'),canvas=$('#rosterScanCanvas'),status=$('#rosterScanStatus'),debug=$('#rosterScanDebug');
-    if(!video?.videoWidth){toast('Camera is not ready');return}
-
-    // Preserve the native camera frame. The on-screen 4:3 box is a viewfinder only.
-    canvas.width=video.videoWidth;canvas.height=video.videoHeight;
-    const ctx=canvas.getContext('2d',{willReadFrequently:true});
-    ctx.drawImage(video,0,0,canvas.width,canvas.height);
-    video.hidden=true;canvas.hidden=false;
-    status.textContent='Photo captured — you can move your phone';
-    if(debug){debug.hidden=true;debug.textContent=''}
-
-    try{
-      const T=await loadTesseract();
-      const W=canvas.width,H=canvas.height;
-
-      // Adaptive photo-first scan. Separate passes give tiny roster text more pixels.
-      const overview=makeScanVariant(canvas,0,0,W,H,2400,1.28);
-      const header=makeScanVariant(canvas,0,0,W,Math.round(H*.34),2600,1.42);
-      const leftDates=makeScanVariant(canvas,0,0,Math.round(W*.48),H,2400,1.42);
-      // The visible roster header is usually in the centre-right of a portrait
-      // phone photo of a laptop screen. Crop it tightly so its small PE text is
-      // enlarged before OCR, instead of being diluted by the surrounding room.
-      const periodHeader=makeScanVariant(canvas,Math.round(W*.42),Math.round(H*.30),Math.round(W*.58),Math.round(H*.32),3200,1.18);
-      // A roster photographed on a laptop screen often sits in the middle of a
-      // portrait camera frame, not at the top. This high-detail pass finds its
-      // pay-period header before the scanner gives up.
-      const documentBand=makeScanVariant(canvas,0,Math.round(H*.18),W,Math.round(H*.64),3600,1.52);
-      const centreRows=makeScanVariant(canvas,0,Math.round(H*.18),W,Math.round(H*.68),2800,1.38);
-
-      const results=[];
-      results.push(await ocrRosterRegion(T,header,'Reading dates',status));
-      let pe=chooseScanPeriodEnd(results);
-
-      // If header did not establish the cycle, use the Actuals/date-column pass.
-      if(!pe){
-        results.push(await ocrRosterRegion(T,leftDates,'Reading roster dates',status));
-        pe=chooseScanPeriodEnd(results);
-      }
-
-      if(!pe){
-        results.push(await ocrRosterRegion(T,periodHeader,'Reading pay period',status));
-        pe=chooseScanPeriodEnd(results);
-      }
-
-      if(!pe){
-        results.push(await ocrRosterRegion(T,documentBand,'Finding pay period',status));
-        pe=chooseScanPeriodEnd(results);
-      }
-
-      // Overview is useful corroboration and identity evidence.
-      results.push(await ocrRosterRegion(T,overview,'Checking roster',status));
-      pe=pe||chooseScanPeriodEnd(results);
-
-      if(!pe){
-        const chars=results.reduce((n,r)=>n+String(r?.text||'').replace(/\s+/g,' ').trim().length,0);
-        status.textContent=`Could not establish the 14-day roster period. OCR captured ${chars} characters. No shifts were changed.`;
-        if(debug){debug.hidden=false;debug.textContent=`TEST: native capture ${W}×${H}; targeted passes ${results.length}; PE unresolved`}
-        return;
-      }
-
-      // Try the full user/shift region only after the cycle is known.
-      results.push(await ocrRosterRegion(T,centreRows,'Reading shifts',status));
-      let combinedWords=mergeScanWords(results);
-      const targetY=scanTargetRowY(combinedWords);
-      if(targetY!==null){
-        // Read the identified employee row separately at higher detail. This is
-        // especially useful for small codes on a monitor and avoids using a
-        // neighbouring person's code to fill an otherwise blank day.
-        const rowHeight=Math.max(120,Math.round(H*.06));
-        const rowTop=Math.max(0,Math.min(H-rowHeight,Math.round(targetY-rowHeight/2)));
-        const targetRow=makeScanVariant(canvas,0,rowTop,W,rowHeight,3600,1.32);
-        results.push(await ocrRosterRegion(T,targetRow,'Confirming your shift codes',status));
-        combinedWords=mergeScanWords(results);
-      }
-      const assignments=scanAssignmentsFromWords(combinedWords,pe);
-      const confidence=scanConfidence(assignments);
-
-      window.__shiftMateLastRosterOcr=results.map(r=>String(r?.text||'')).join('\n---PASS---\n');
-      pendingRosterScan={periodEnd:pe,assignments,scanConfidence:confidence,nativeSize:{width:W,height:H}};
-
-      closeRosterScanner();
-      renderRosterScanReview();
-      $('#rosterPeSheet').hidden=false;
-    }catch(err){
-      status.textContent=err?.message||'Roster scan failed. No shifts were changed.';
-    }
-  }
-  function renderRosterScanReview(){
-    if(!pendingRosterScan)return;
-    const {periodEnd,assignments}=pendingRosterScan,start=addRosterDays(periodEnd,-13);
-    const title=$('#rosterPeConfirmText'),wrap=$('#rosterScanReview');
-    if(title)title.textContent=`PE ${periodEnd.toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'})}`;
-    if(!wrap)return;
-    wrap.innerHTML=assignments.map((code,i)=>{
-      const d=addRosterDays(start,i);
-      const date=d.toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'});
-      return `<div class="roster-review-row"><strong>${date}</strong>${code?`<span>${code}</span>`:'<span class="unresolved">Unresolved</span>'}</div>`;
-    }).join('');
-  }
-
-  function applyPendingRosterScan(){
-    const scanMeta=pendingRosterScan?.scanConfidence||null;
-    if(!pendingRosterScan)return;const {periodEnd,assignments}=pendingRosterScan;$('#rosterPeSheet').hidden=true;
-    const start=addRosterDays(periodEnd,-13);current.startDate=localISO(start);current.days=Array.from({length:14},emptyDay);AppStorage.saveCurrent(current);buildRoster();
-    const cards=$$('.day-card');let applied=0;assignments.forEach((code,i)=>{if(!code||!cards[i])return;const select=cards[i].querySelector('.shift-code');if(!select)return;const option=[...select.options].find(o=>String(o.value).toUpperCase()===code);if(!option)return;select.value=option.value;select.dispatchEvent(new Event('change',{bubbles:true}));applied++});
-    syncCurrentFromUI();AppStorage.saveCurrent(current);go('roster');toast(applied?`${applied} scanned shift${applied===1?'':'s'} pre-selected — review before saving`:'PE confirmed. No shift codes were confidently recognised; review the roster manually.');pendingRosterScan=null;
-
-    if(scanMeta && scanMeta.filled<14){
-      setTimeout(()=>toast(`Scan found ${scanMeta.filled}/14 shift codes. Review the remaining days manually.`),80);
-    }
   }
 
   function startNextFortnight(){
@@ -2733,15 +2234,6 @@
     const section=document.createElement('section');section.className='pay-history-section';section.innerHTML=`<h3>${title}</h3>`;
     cycles.forEach(c=>section.appendChild(makePayCard(c)));wrap.appendChild(section);
   }
-  function addPaidRosterArchive(wrap,cycles){
-    if(!cycles.length)return;
-    const archive=document.createElement('details');archive.className='pay-archive';
-    archive.innerHTML=`<summary><span>Archived paid rosters</span><small>${cycles.length} paid ${cycles.length===1?'roster':'rosters'}</small></summary>`;
-    const body=document.createElement('div');body.className='pay-archive-body';
-    const byFy={};cycles.forEach(c=>{const fy=financialYearFor(parseDate(c.startDate)).label;(byFy[fy]??=[]).push(c)});
-    Object.entries(byFy).sort((a,b)=>b[0].localeCompare(a[0])).forEach(([fy,items])=>addPayGroup(body,fy,items));
-    archive.appendChild(body);wrap.appendChild(archive);
-  }
 
   function renderPayCycleList(){
     const wrap=$('#payCycleList');if(!wrap)return;wrap.innerHTML='';
@@ -2749,8 +2241,9 @@
     addPayGroup(wrap,'Awaiting Pay',cycles.filter(c=>smartStatus(c)==='awaiting'));
     addPayGroup(wrap,'Current Cycle',cycles.filter(c=>smartStatus(c)==='current'));
     addPayGroup(wrap,'Future Cycles',cycles.filter(c=>smartStatus(c)==='future'));
-    addPayGroup(wrap,'Past cycles – needs actual deposit',cycles.filter(c=>smartStatus(c)==='past'));
-    addPaidRosterArchive(wrap,cycles.filter(c=>smartStatus(c)==='paid').sort((a,b)=>b.startDate.localeCompare(a.startDate)));
+    const history=cycles.filter(c=>['paid','past'].includes(smartStatus(c))).sort((a,b)=>b.startDate.localeCompare(a.startDate));
+    const byFy={};history.forEach(c=>{const fy=financialYearFor(parseDate(c.startDate)).label;(byFy[fy]??=[]).push(c)});
+    Object.entries(byFy).sort((a,b)=>b[0].localeCompare(a[0])).forEach(([fy,items])=>addPayGroup(wrap,`Pay History · ${fy}`,items));
     if(!wrap.children.length)wrap.innerHTML='<div class="empty-state">No pay cycles saved yet.</div>';
   }
 
@@ -2799,11 +2292,10 @@
     saveCurrent();
     const payload={
       app:'PTA ShiftMate',
-      version:'2.8.0-partner',
+      version:'3.1.20-test-mileage',
       exportedAt:new Date().toISOString(),
       current:AppStorage.loadCurrent(),
-      cycles:AppStorage.loadCycles(),
-      partnerRoster:AppStorage.loadPartnerRoster()
+      cycles:AppStorage.loadCycles()
     };
     const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
     const url=URL.createObjectURL(blob);
@@ -2827,7 +2319,6 @@
       if(!confirm(`Restore this backup with ${payload.cycles.length} saved pay cycles? Current app data will be replaced.`))return;
       AppStorage.saveCurrent(payload.current);
       AppStorage.saveCycles(payload.cycles);
-      AppStorage.savePartnerRoster(payload.partnerRoster?PartnerRoster.normalize(payload.partnerRoster):null);
       toast('Backup restored');
       setTimeout(()=>location.reload(),500);
     }catch(error){
@@ -2996,7 +2487,6 @@
     $$('#shiftSwapSheet [data-swap-mode]').forEach(b=>b.classList.toggle('active',b.dataset.swapMode==='single'));renderSwapCalendar(localISO(d));fillSwapSide('request',d);fillSwapSide('partner',d);syncSwapMode();sheet.hidden=false;
   };
   const closeShiftSwap=()=>{if($('#shiftSwapSheet'))$('#shiftSwapSheet').hidden=true};
-
   const clearSwapValidation=()=>{$$('#shiftSwapSheet .swap-field-missing').forEach(el=>el.classList.remove('swap-field-missing'));};
   const markSwapMissing=el=>{if(el){el.classList.add('swap-field-missing');}};
   const validateShiftSwap=()=>{
@@ -3174,6 +2664,7 @@ function installDismissibleSheets(){
 
   // Tap outside.
   document.addEventListener('click',e=>{
+    const openRoster=e.target.closest?.('#roster .roster-control-module.open');
     const detailBackdrop=e.target.closest?.('#roster .roster-detail-backdrop');
     if(detailBackdrop){ e.preventDefault(); closeRosterDetails(); return; }
 
@@ -3266,8 +2757,7 @@ const syncViewport=()=>{const vv=window.visualViewport;document.documentElement.
   const closeLeaveFormSheet=()=>{const sheet=$('#leaveFormSheet'),card=sheet?.querySelector('.leave-form-sheet-card');if(card){card.style.transform='';card.style.transition=''}if(sheet)sheet.hidden=true;pendingLeaveDocument=null};
   if($('#homeGenerateLeave'))$('#homeGenerateLeave').onclick=openLeaveFormFromHome;
   if($('#bookOffRosterAdjustment'))$('#bookOffRosterAdjustment').onclick=acceptRosterAdjustment;
-  if($('#bookOffConfirm'))$('#bookOffConfirm').onclick=()=>confirmBookOff();
-  if($('#bookOffAnnual'))$('#bookOffAnnual').onclick=()=>confirmBookOff('annual');
+  if($('#bookOffConfirm'))$('#bookOffConfirm').onclick=confirmBookOff;
   if($('#bookOffCancel'))$('#bookOffCancel').onclick=closeBookOffChoice;
   if($('#bookOffSheet'))$('#bookOffSheet').onclick=e=>{if(e.target===$('#bookOffSheet'))closeBookOffChoice()};
   if($('#leaveFormCancel'))$('#leaveFormCancel').onclick=closeLeaveFormSheet;
@@ -3343,12 +2833,6 @@ const syncViewport=()=>{const vv=window.visualViewport;document.documentElement.
   $('#clearRoster').onclick=()=>{if(confirm('Clear all shift codes for this fortnight?')){current.days=Array.from({length:14},emptyDay);buildRoster()}};
   $('#rosterSaveCycle').onclick=saveCycle;
   $('#rosterNewCycle').onclick=startNextFortnight;
-  if($('#homeScanRoster'))$('#homeScanRoster').onclick=()=>openRosterScanner('current');
-  if($('#rosterScanNextCycle'))$('#rosterScanNextCycle').onclick=()=>openRosterScanner('next');
-  if($('#rosterScanCapture'))$('#rosterScanCapture').onclick=captureRosterScan;
-  if($('#rosterScanCancel'))$('#rosterScanCancel').onclick=closeRosterScanner;
-  if($('#rosterPeConfirm'))$('#rosterPeConfirm').onclick=applyPendingRosterScan;
-  if($('#rosterPeRescan'))$('#rosterPeRescan').onclick=()=>{$('#rosterPeSheet').hidden=true;openRosterScanner(rosterScanMode)};
   if($('#homeNewCycle'))$('#homeNewCycle').onclick=startNextFortnight;
   if($('#homeSettingsSummary'))$('#homeSettingsSummary').onclick=()=>go('settings');
   $('#saveCurrent').onclick=()=>{readSettingsFromForm();saveCurrent()};
@@ -3360,10 +2844,6 @@ const syncViewport=()=>{const vv=window.visualViewport;document.documentElement.
   if($('#exportBackup'))$('#exportBackup').onclick=exportBackup;
   if($('#importBackup'))$('#importBackup').onchange=e=>importBackup(e.target.files?.[0]);
 
-  PartnerRosterUI.mount($('#partnerRosterSettings'),value=>{
-    partnerRoster=PartnerRoster.normalize(value);updatePartnerLegends();renderFortnightStrip();renderCalendar();
-  });
-  updatePartnerLegends();
   buildRoster();
   loadSettingsIntoForm();
   if('serviceWorker' in navigator){

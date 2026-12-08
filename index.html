@@ -5,18 +5,16 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport"/>
 <meta content="yes" name="apple-mobile-web-app-capable"/>
-<meta content="ShiftMate TEST" name="apple-mobile-web-app-title"/>
+<meta content="ShiftMate" name="apple-mobile-web-app-title"/>
 <meta content="black-translucent" name="apple-mobile-web-app-status-bar-style"/>
-<title>ShiftMate TEST</title>
-<link href="styles.css?v=2.8.3-training-admin" rel="stylesheet"/>
-<link href="partnerRoster.css?v=2.8.0-partner" rel="stylesheet"/>
-<link href="apple-touch-icon.png?v=2.8.0-partner" rel="apple-touch-icon"/>
-<link href="manifest.json?v=2.8.0-partner" rel="manifest"/>
+<title>ShiftMate</title>
+<link href="styles.css?v=3.1.18-shift-codes" rel="stylesheet"/>
+<link href="apple-touch-icon.png?v=3.1.13-pta-forms" rel="apple-touch-icon"/>
+<link href="manifest.json?v=3.1.13-pta-forms" rel="manifest"/>
 <meta content="#05090b" name="theme-color"/>
 <link href="pdfViewer.css?v=3" rel="stylesheet"/>
 </head>
 <body>
-<div class="test-build-badge">TEST CLEANUP</div>
 
 <div class="app-shell">
 <main>
@@ -24,7 +22,6 @@
 <div class="card upcoming-card fortnight-card">
 <div class="upcoming-head fortnight-head"><div><span class="eyebrow">Roster</span><h2>Fortnight</h2><small class="field-note" id="homeFortnightRange"></small></div></div>
 <div aria-label="Fourteen day roster" class="week-strip fortnight-strip" id="homeWeekStrip"></div>
-<small class="partner-shared-legend" hidden><span class="partner-rose-swatch"></span> Off together</small>
 </div>
 <div class="card current-card">
 <div><span class="eyebrow">Upcoming pay</span><select aria-label="Select pay cycle" class="home-pe-select" id="homeCycleSelect"></select><small class="cycle-range-sub" id="homeCycleRange">—</small></div>
@@ -32,7 +29,7 @@
 <div class="home-roster-status" id="homeRosterStatus">0 shifts entered • 0.0 hrs</div>
 </div>
 <div class="card home-doc-card"><span class="eyebrow">Documentation</span><div class="home-doc-actions"><button aria-label="Generate leave form" class="home-doc-link" id="homeGenerateLeave" type="button">Generate Leave Form</button><button aria-label="Generate shift swap form" class="home-doc-link" id="homeGenerateSwap" type="button">Shift Swap</button></div></div>
-<div class="home-cycle-actions"><button class="secondary home-scan-cycle" id="homeScanRoster" type="button">Scan Roster</button></div>
+<div style="margin-bottom:12px"><button class="primary home-new-cycle" id="homeNewCycle" type="button">＋ Start New Cycle</button></div>
 <button aria-label="Open settings" class="card home-settings-summary" id="homeSettingsSummary" type="button"><span class="eyebrow">Active settings</span><div class="home-settings-chips" id="homeSettingsChips"></div></button>
 </section>
 <section class="screen" id="roster">
@@ -58,7 +55,6 @@
 <div class="action-grid roster-actions">
 <button class="primary" id="rosterSaveCycle">Save Pay Cycle</button>
 <button class="secondary" id="rosterNewCycle">Start Next Pay Cycle</button>
-<button class="secondary roster-scan-next" id="rosterScanNextCycle" type="button">Scan Next Pay Cycle</button>
 </div>
 </div>
 </section>
@@ -76,7 +72,6 @@
 <span class="legend-stars legend-best">★</span><span>Best</span>
 </div>
 <small class="ot-target-note" id="otTargetNote">Recommendations optimised for 1 OT shift per fortnight</small>
-<small class="partner-shared-legend" hidden><span class="partner-rose-swatch"></span> Off together</small>
 <p class="helper" hidden="" id="calendarProjectionStatus"></p>
 </div>
 <div class="calendar-months" id="calendarMonths"></div><div class="calendar-loading" id="calendarLoading" hidden><span class="loading-lamp"></span><span>Loading…</span></div>
@@ -127,8 +122,8 @@
 <div><span>Worked shifts</span><strong id="workedPay">$0.00</strong></div>
 <div><span>Annual leave</span><strong id="annualLeavePay">$0.00</strong></div>
 <div><span>Sick / personal leave</span><strong id="sickLeavePay">$0.00</strong></div>
-<div><span>Easter Sunday additional leave</span><strong id="easterLeavePay">$0.00</strong></div>
 <div><span>Long service leave</span><strong id="lslPay">$0.00</strong></div>
+<div><span>Easter Sunday additional leave</span><strong id="easterLeavePay">$0.00</strong></div>
 <div><span>Leave without pay</span><strong id="lwopPay">$0.00</strong></div>
 <details class="allowance-breakdown public-holiday-breakdown">
 <summary><span>Public holidays</span><strong id="publicHolidayPay">$0.00</strong></summary>
@@ -144,7 +139,7 @@
 </details>
 <details class="allowance-breakdown">
 <summary>
-<span>Mileage</span>
+<span id="mileagePaygStatus">Mileage</span>
 <strong id="reimbursementsPay">$0.00</strong>
 </summary>
 <div class="allowance-breakdown-list" id="reimbursementBreakdownList"></div>
@@ -263,7 +258,6 @@
 <div><span class="eyebrow">Settings</span><h2>Employment and deductions</h2></div>
 </div>
 <p class="helper settings-helper">Select your current PTA level and enter only your personal deductions.</p>
-<details class="settings-section" id="partnerRosterSettings"></details>
 <details class="settings-section" open="">
 <summary><span>Employment</span><small>Select your current PTA level</small></summary>
 <div class="form-grid settings-grid employment-level-grid">
@@ -309,7 +303,22 @@
 <label>Novated lease pre-tax<input id="lease" step="0.01" type="number"/></label>
 <label>Salary sacrifice super pre-tax<input id="gesb" step="0.01" type="number"/></label>
 <label>Other post-tax deductions<input id="postTax" step="0.01" type="number"/></label>
+<label>Resident PAYG scale<select id="paygScale"><option value="2">Tax-free threshold claimed</option><option value="1">Tax-free threshold not claimed</option></select></label>
 <label>Extra tax withheld / fortnight<input id="extraTax" step="0.01" type="number"/></label>
+<label>Mileage PAYG treatment<select id="mileagePayg">
+<option value="unconfirmed">Unconfirmed · estimate excludes mileage</option>
+<option value="excluded">Confirmed excluded from PAYG</option>
+<option value="full">Include all mileage in PAYG</option>
+<option value="cents-per-km">ATO business cents-per-km method</option>
+</select></label>
+<label>Business km before this pay in the income year<input id="mileagePriorKm" type="number" min="0" step="0.1" aria-describedby="mileagePriorKmHint"/><small id="mileagePriorKmHint">For the ATO cents-per-km method only. Enter 0 if this is the first applicable payment.</small></label>
+</div>
+</details>
+<details class="settings-section">
+<summary><span>Acting-supervisor overtime</span><small>Payslip-based estimate</small></summary>
+<div class="form-grid settings-grid">
+<label>Estimated hourly base rate<input id="supervisorRate" min="0.01" step="0.0001" type="number"/></label>
+<label>Rate effective from<input id="supervisorRateEffective" type="date"/></label>
 </div>
 </details>
 <details class="settings-section" id="advancedLeaveLoadingSettings">
@@ -332,7 +341,7 @@
 </details>
 <details class="settings-section">
 <summary><span>About</span><small>ShiftMate app information</small></summary>
-<div class="settings-note settings-wide"><strong>ShiftMate TEST</strong><br/>Version 2.8.8 COMPLIANCE TEST</div>
+<div class="settings-note settings-wide"><strong>ShiftMate</strong><br/>Version 3.1.20 TEST</div>
 </details>
 <div class="action-grid settings-actions">
 <button class="primary" id="saveCurrent">Save settings</button>
@@ -348,8 +357,8 @@
 <div class="leave-form-range-summary" id="bookOffSummary"></div>
 <p class="field-note">Choose Roster adjustment for event/operational time changes. Choose Book-off when part of the rostered shift was not worked and leave documentation is required.</p>
 <button class="ghost" id="bookOffRosterAdjustment" type="button">Roster adjustment</button>
-<button class="primary" id="bookOffConfirm" type="button">Personal leave book-off</button>
-<button class="primary" hidden id="bookOffAnnual" type="button">Annual leave book-off</button>
+<label>Paid leave type<select id="bookOffLeaveType"><option value="sick">Personal leave</option><option value="annual">Annual leave</option></select></label>
+<button class="primary" id="bookOffConfirm" type="button">Book-off</button>
 <button class="ghost" id="bookOffCancel" type="button">Cancel</button>
 </div>
 </div><div class="share-sheet leave-form-sheet" hidden="" id="leaveFormSheet">
@@ -374,56 +383,31 @@
 <small>The generated form opens ready to print or save as PDF. Employee signature remains blank.</small>
 </div>
 </div>
-<div class="share-sheet shift-swap-sheet" hidden id="shiftSwapSheet">
-  <div class="share-sheet-card shift-swap-card">
-    <div class="roster-scan-head"><div><span class="eyebrow">Documentation</span><h3>Shift Swap</h3></div></div>
-    <div class="swap-mode-grid" role="group" aria-label="Swap type">
-      <button type="button" class="swap-mode active" data-swap-mode="single">Single Day</button>
-      <button type="button" class="swap-mode" data-swap-mode="roster">Roster Swap</button>
-    </div>
-    <div class="swap-calendar-wrap" id="swapCalendarWrap"><span class="eyebrow">Select a date</span><div class="calendar-months swap-calendar" id="swapCalendar"></div></div>
-    <div class="swap-form-grid" id="swapSingleFields">
-      <div class="swap-person-panel">
-        <span class="eyebrow">Requesting Employee</span><strong id="swapRequestingName">—</strong><small id="swapRequestingService">Service No: —</small>
-        <label>Date<input id="swapRequestDate" type="date"></label><label>Shift / Duty<select id="swapRequestShift"></select></label>
-        <div class="swap-time-grid"><label>Start<input id="swapRequestStart" type="time"></label><label>Finish<input id="swapRequestFinish" type="time"></label></div>
-      </div>
-      <div class="swap-person-panel">
-        <span class="eyebrow">Replacement Employee</span><label>Name<input id="swapPartnerName" type="text" autocomplete="off" placeholder="Full name"></label><label>Service No<input id="swapPartnerService" type="text" inputmode="numeric" placeholder="Service number"></label>
-        <label>Date<input id="swapPartnerDate" type="date"></label><label>Shift / Duty<select id="swapPartnerShift"></select></label>
-        <div class="swap-time-grid"><label>Start<input id="swapPartnerStart" type="time"></label><label>Finish<input id="swapPartnerFinish" type="time"></label></div>
-      </div>
-    </div>
-    <div class="swap-roster-note" id="swapRosterNote" hidden>Roster Swap uses the selected roster period ending date as <strong>PEddmmyyyy</strong>.</div>
-    <div class="swap-options"><label><input id="swapContingent" type="checkbox"> Contingent / connected swap</label><label><input id="swapNeutralCost" type="checkbox"> Reduce / forego travel allowance if required for cost neutrality</label><label id="swapOthersWrap" hidden>Name of others involved<input id="swapOthers" type="text"></label></div>
-    <button class="primary" id="generateShiftSwap" type="button">Generate Shift Swap Form</button><button class="ghost" id="shiftSwapCancel" type="button">Cancel</button>
-    <small>The app only generates the official form. It does not change the roster or submit the request.</small>
-  </div>
+<div class="share-sheet shift-swap-sheet" hidden="" id="shiftSwapSheet">
+<div class="share-sheet-card shift-swap-card">
+<div class="roster-scan-head"><div><span class="eyebrow">Documentation</span><h3>Shift Swap</h3></div></div>
+<div aria-label="Swap type" class="swap-mode-grid" role="group">
+<button class="swap-mode active" data-swap-mode="single" type="button">Single Day</button>
+<button class="swap-mode" data-swap-mode="roster" type="button">Roster Swap</button>
 </div>
-<div class="share-sheet roster-scan-sheet" hidden id="rosterScanSheet">
-  <div class="share-sheet-card roster-scan-card">
-    <div class="roster-scan-head">
-      <div><span class="eyebrow">Roster scanner</span><h3 id="rosterScanTitle">Scan roster</h3></div>
-      <button class="ghost roster-scan-cancel" id="rosterScanCancel" type="button">Cancel</button>
-    </div>
-    <div class="roster-camera-wrap">
-      <video id="rosterScanVideo" playsinline muted></video>
-      <canvas id="rosterScanCanvas" hidden></canvas>
-    </div>
-    <div class="scan-status" id="rosterScanStatus">Camera ready</div><div class="scan-debug" id="rosterScanDebug" hidden></div>
-    <button class="primary roster-scan-capture" id="rosterScanCapture" type="button">Scan Roster</button>
-  </div>
+<div class="swap-calendar-wrap" id="swapCalendarWrap"><span class="eyebrow">Select a date</span><div class="calendar-months swap-calendar" id="swapCalendar"></div></div>
+<div class="swap-form-grid" id="swapSingleFields">
+<div class="swap-person-panel">
+<span class="eyebrow">Requesting Employee</span><strong id="swapRequestingName">—</strong><small id="swapRequestingService">Service No: —</small>
+<label>Date<input id="swapRequestDate" type="date"/></label><label>Shift / Duty<select id="swapRequestShift"></select></label>
+<div class="swap-time-grid"><label>Start<input id="swapRequestStart" type="time"/></label><label>Finish<input id="swapRequestFinish" type="time"/></label></div>
 </div>
-<div class="share-sheet roster-pe-sheet" hidden id="rosterPeSheet">
-  <div class="share-sheet-card roster-pe-card">
-    <div class="roster-review-head"><div><span class="eyebrow">Roster scanner</span><h3 id="rosterPeConfirmText">Review scan</h3></div></div>
-    <small class="roster-review-note">Check the detected shifts before importing. Anything not confidently recognised is left unresolved.</small>
-    <div class="roster-scan-review" id="rosterScanReview"></div>
-    <div class="roster-review-actions">
-      <button class="primary" id="rosterPeConfirm" type="button">Import Roster</button>
-      <button class="ghost" id="rosterPeRescan" type="button">Scan again</button>
-    </div>
-  </div>
+<div class="swap-person-panel">
+<span class="eyebrow">Replacement Employee</span><label>Name<input autocomplete="off" id="swapPartnerName" placeholder="Full name" type="text"/></label><label>Service No<input id="swapPartnerService" inputmode="numeric" placeholder="Service number" type="text"/></label>
+<label>Date<input id="swapPartnerDate" type="date"/></label><label>Shift / Duty<select id="swapPartnerShift"></select></label>
+<div class="swap-time-grid"><label>Start<input id="swapPartnerStart" type="time"/></label><label>Finish<input id="swapPartnerFinish" type="time"/></label></div>
+</div>
+</div>
+<div class="swap-roster-note" hidden="" id="swapRosterNote">Roster Swap uses the selected roster period ending date as <strong>PEddmmyyyy</strong>.</div>
+<div class="swap-options"><label><input id="swapContingent" type="checkbox"/> Contingent / connected swap</label><label><input id="swapNeutralCost" type="checkbox"/> Reduce / forego travel allowance if required for cost neutrality</label><label hidden="" id="swapOthersWrap">Name of others involved<input id="swapOthers" type="text"/></label></div>
+<button class="primary" id="generateShiftSwap" type="button">Generate Shift Swap Form</button><button class="ghost" id="shiftSwapCancel" type="button">Cancel</button>
+<small>The app only generates the official form. It does not change the roster or submit the request.</small>
+</div>
 </div>
 <datalist id="partnerSuggestions"></datalist>
 <div class="toast" id="toast"></div>
@@ -441,10 +425,10 @@
 <button class="nav-button" data-go="settings"><span class="nav-icon">⚙</span><span>Settings</span></button>
 </nav>
 <script src="agreementData.js?v=8.3"></script>
-<script src="shiftData.js?v=2.8.8-compliance"></script>
-<script src="annualLeaveLoading.js?v=2.8.0-partner"></script>
-<script src="payCalculator.js?v=2.8.8-compliance"></script>
-<script src="storage.js?v=2.8.4-admin-codes"></script>
+<script src="shiftData.js?v=3.1.20-test-mileage"></script>
+<script src="annualLeaveLoading.js?v=3.1.13-pta-forms"></script>
+<script src="payCalculator.js?v=3.1.20-test-mileage"></script>
+<script src="storage.js?v=3.1.18-shift-codes"></script>
 <script src="vendor/pdf-lib.min.js?v=1.17.1"></script>
 <script src="formPdfFields.js?v=2"></script>
 <script src="formPdf.js?v=6"></script>
@@ -465,8 +449,6 @@
 </dialog>
 <div id="pdfPrintPages" aria-hidden="true"></div>
 <script src="pdfViewer.js?v=2"></script>
-<script src="partnerRoster.js?v=2.8.0-partner"></script>
-<script src="partnerRosterUI.js?v=2.8.0-partner"></script>
-<script src="app.js?v=2.8.8-compliance"></script>
+<script src="app.js?v=3.1.20-test-mileage"></script>
 </body>
 </html>

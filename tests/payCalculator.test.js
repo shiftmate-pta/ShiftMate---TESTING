@@ -63,22 +63,13 @@ assert.equal(holidayCarryover.publicHolidayDetails[0].leaveCredit,8);
 assert.equal(holidayCarryover.hours,6);
 close(holidayCarryover.breakdown.publicHolidayPay,2*1.5*44.37,'holiday hours worked only');
 
-const acting={...day('AA1','Picked-up OT','15:30','01:30'),actingSupervisor:true};
-const supervisorOn=(date,row=acting,extra={})=>PayCalc.calculate({startDate:date,days:[row],settings:{...settings,...extra}});
-close(supervisorOn('2026-10-12').breakdown.additionalHoursPay,941.47,'provisional weekday acting supervisor overtime');
-close(supervisorOn('2026-10-12',{...acting,finish:'17:30'}).breakdown.additionalHoursPay,152.67,'first three hours tier');
-for(const [date,row,extra] of [
-  ['2026-10-09',acting,{}],
-  ['2026-10-16',acting,{}],
-  ['2026-10-17',acting,{}],
-  ['2026-10-12',acting,{customPublicHolidays:'2026-10-13'}],
-  ['2026-10-12',{...acting,finish:'02:30'},{}],
-  ['2026-10-12',{...acting,type:'Rostered'},{}],
-]){
-  const estimate=supervisorOn(date,row,extra);
-  close(estimate.gross,supervisorOn(date,{...row,actingSupervisor:false},extra).gross,'unsupported acting pattern uses existing rules');
-  assert.match(estimate.calculationWarnings.join(' '),/outside the verified/);
-}
-close(supervisorOn('2026-10-12',{...acting,actingSupervisor:false,hd:true}).gross,906.016,'standard higher duties retained');
+// Clause 6.1.4 provides one election for a holiday, including shifts spanning midnight.
+const mixedElection=PayCalc.calculate({startDate:'2026-09-27',days:[
+  {...day('30','Picked-up OT','20:00','02:00'),phBenefit:'cash'},
+  {...day('30','Picked-up OT','10:00','16:00'),phBenefit:'lieu'},
+],settings:{...settings,homeLine:'PERTH'}});
+close(mixedElection.breakdown.publicHolidayPay,8*1.5*44.37,'uncontested holiday work only with conflicting elections');
+assert.equal(mixedElection.publicHolidayDetails[0].leaveCredit,0);
+assert.match(mixedElection.calculationWarnings.join(' '),/both cash and leave-in-lieu/);
 
 console.log('payCalculator regression tests passed');

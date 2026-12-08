@@ -45,6 +45,59 @@ window.PayCalc = (() => {
     return out;
   };
   const annualTax=income=>{if(income<=18200)return 0;let tax=0;if(income<=45000)tax=(income-18200)*.15;else if(income<=135000)tax=4020+(income-45000)*.30;else if(income<=190000)tax=31020+(income-135000)*.37;else tax=51370+(income-190000)*.45;return tax+income*.02};
+  const paydayFor=startDate=>{
+    const next=addDays(new Date(startDate+'T00:00:00'),14);
+    return addDays(next,(3-next.getDay()+7)%7+7);
+  };
+  // Schedule 1 resident scales 1 and 2: F2024L00664 and F2025L00647 use these same coefficients.
+  const residentScales2024To2026={
+    1:[[150,.16,.16],[371,.2117,7.7550],[515,.189,-.6702],[932,.3227,68.2367],
+      [2246,.32,65.7202],[3303,.39,222.9510],[Infinity,.47,487.2587]],
+    2:[[361,0,0],[500,.16,57.8462],[625,.26,107.8462],[721,.18,57.8462],
+      [865,.189,64.3365],[1282,.3227,180.0385],[2596,.32,176.5769],
+      [3653,.39,358.3077],[Infinity,.47,650.6154]]
+  };
+  // ATO Schedule 1 (F2026L00716), effective 1 July 2026, resident scales 1 and 2.
+  const residentScales={
+    1:[[188,.15,.15],[371,.2084,11.0185],[515,.179,.1066],[932,.3227,74.1674],
+      [2246,.32,71.6508],[3303,.39,228.8816],[Infinity,.47,493.1893]],
+    2:[[362,0,0],[538,.15,54.3462],[673,.25,108.2135],[721,.17,54.3473],
+      [865,.179,60.8377],[1282,.3227,185.1935],[2596,.32,181.7319],
+      [3653,.39,363.4627],[Infinity,.47,655.7704]]
+  };
+  function withholding(taxable,settings,paymentDate){
+    if(!taxable)return 0;
+    const extra=Number(settings.extraTax)||0;
+    if(paymentDate<'2024-07-01')return Math.max(0,Math.round(annualTax(taxable*26)/26+extra));
+    const scales=paymentDate<'2026-07-01'?residentScales2024To2026:residentScales;
+    const weekly=Math.floor(taxable/2)+.99;
+    const [,a,b]=scales[Number(settings.paygScale)===1?1:2].find(([limit])=>weekly<limit);
+    return Math.max(0,Math.round(weekly*a-b)*2+extra);
+  }
+  // ATO Schedule 1 allowance guidance, table 2. Use the payment income year.
+  function mileageForWithholding(details,total,settings,paymentDate,warnings){
+    if(!total||settings.mileagePayg==='excluded')return {amount:0,status:'excluded'};
+    if(!settings.mileagePayg||settings.mileagePayg==='unconfirmed'||settings.mileagePayg==='full')return {amount:total,status:'fully included'};
+    if(settings.mileagePayg==='cents-per-km'){
+      const prior=String(settings.mileagePriorKm??'').trim();
+      const km=Number(prior);
+      const rate=paymentDate>='2026-07-01'&&paymentDate<'2027-07-01'?.91:
+        paymentDate>='2024-07-01'&&paymentDate<'2026-07-01'?.88:null;
+      if(prior&&Number.isFinite(km)&&km>=0&&rate!=null){
+        let remaining=Math.max(0,5000-km);
+        const exempt=details.reduce((sum,item)=>{
+          const eligible=Math.min(remaining,item.distance);
+          remaining-=eligible;
+          return sum+Math.min(item.amount,eligible*Math.min(rate,item.rate));
+        },0);
+        return {amount:Math.round(Math.max(0,total-exempt)*100)/100,status:'ATO cents-per-km method'};
+      }
+      warnings.add('Mileage PAYG is unconfirmed. The estimate excludes mileage until prior business kilometres and an applicable ATO rate are available.');
+    }else{
+      warnings.add('Mileage PAYG is unconfirmed. The estimate excludes mileage until you select a verified treatment in settings.');
+    }
+    return {amount:0,status:'unconfirmed'};
+  }
   const qualifiesEarlyLate=(start,finish)=>{const s=mins(start),f=mins(finish);return (s>=61&&s<=239)||(f>=61&&f<=239)};
   const operationalShiftType=code=>{
     const c=String(code||'').trim().toUpperCase();
@@ -201,29 +254,34 @@ window.PayCalc = (() => {
         }else breakdown.lwopPay+=0;
       }else if(data&&st&&fn&&row.type!=='Off'){
         const eligibleTraining=data.training&&String(settings.classification||settings.employmentRole||'').toUpperCase()!=='TRAINEE';
+        if(row.hd&&!row.actingSupervisor){
+          calculationWarnings.add('Standard higher duties use a fixed estimate. Confirm the allocated higher classification and rate under clause 2.9.');
+        }
         const effectiveBase=settings.baseRate+(row.hd?payrollRatesForDate(date,settings).hdRate:0);
         const actualStartMin=mins(st);
         const actualDuration=duration;
         const actualFinishAbs=actualStartMin+actualDuration;
 
-        const actingSegments=row.actingSupervisor&&row.type==='Picked-up OT'
-          ?splitInterval(date,actualStartMin,actualDuration):[];
-        const provisionalActingOt=actingSegments.length>0&&iso(date)>='2026-10-12'&&actualDuration<=600&&
-          actingSegments.every(({date:workedDate})=>workedDate.getDay()>=1&&workedDate.getDay()<=5&&!holidays.has(iso(workedDate)));
-        if(row.actingSupervisor){
-          const shift=iso(date)+' '+row.code;
-          calculationWarnings.add(provisionalActingOt
-            ?shift+' uses provisional Acting Transit Supervisor overtime rates based on the October 2026 payslip.'
-            :shift+' is outside the verified Acting Transit Supervisor overtime pattern. Standard shift rules were used.');
-        }
         if(row.type==='Picked-up OT'){
-          if(provisionalActingOt){
-            dayHours=actualDuration/60;
-            const provisionalRate=50.89;
-            additionalPay=round(provisionalRate*1.5*Math.min(3,dayHours))+
-              round(provisionalRate*2*Math.max(0,dayHours-3));
-            dayGross+=additionalPay;
-          }else splitInterval(date,actualStartMin,actualDuration).forEach(seg=>{
+          const segments=splitInterval(date,actualStartMin,actualDuration);
+          const shiftDate=iso(date);
+          const overrideDate=settings.supervisorRateEffective;
+          const overrideRate=Number(settings.supervisorRate);
+          const supervisorRate=overrideDate&&shiftDate>=overrideDate&&overrideRate>0
+            ?overrideRate:shiftDate>='2026-10-12'?50.89:0;
+          const estimated=row.actingSupervisor&&supervisorRate>0&&actualDuration<=600&&segments.every(({date})=>
+            date.getDay()!==0&&date.getDay()!==6&&!holidays.has(iso(date)));
+          if(row.actingSupervisor){
+            calculationWarnings.add(estimated
+              ?'Acting-supervisor overtime uses a payslip-based estimate.'
+              :'The provisional Acting Transit Supervisor tiers require an effective rate and a shift of up to 10 hours outside weekends and public holidays. Standard overtime rates were used.');
+          }
+          if(estimated){
+            const workHours=actualDuration/60;
+            additionalPay=round(supervisorRate*1.5*Math.min(3,workHours))+
+              round(supervisorRate*2*Math.max(0,workHours-3));
+            dayHours+=workHours;dayGross+=additionalPay;
+          }else segments.forEach(seg=>{
             const h=seg.minutes/60;dayHours+=h;
             if(addPhWork(seg,info,true,effectiveBase))return;
             const mult=otMultiplierForDate(seg.date,settings);
@@ -231,10 +289,10 @@ window.PayCalc = (() => {
           });
           breakdown.additionalHoursPay+=additionalPay;
         }else{
+          const hasBookOff=Number(row.bookOffHours)>0&&['annual','sick'].includes(row.bookOffLeaveType);
           const customRoster=data.training||data.admin;
-          const nominal=customRoster&&row.scheduledStart&&row.scheduledFinish
-            ? [row.scheduledStart,row.scheduledFinish]
-            : data.times[dayGroup(date.getDay())]||[st,fn];
+          const nominal=(hasBookOff||customRoster)&&row.scheduledStart&&row.scheduledFinish
+            ?[row.scheduledStart,row.scheduledFinish]:data.times[dayGroup(date.getDay())]||[st,fn];
           const nominalStartMin=mins(nominal[0]);
           const nominalDuration=((mins(nominal[1])-nominalStartMin+1440)%1440||1440);
           const nominalFinishAbs=nominalStartMin+nominalDuration;
@@ -256,19 +314,20 @@ window.PayCalc = (() => {
 
           const ordinaryStart=Math.max(effectiveActualStart,nominalStartMin);
           const ordinaryFinish=Math.min(effectiveActualFinish,nominalFinishAbs);
-          if(customRoster&&['annual','sick'].includes(row.bookOffLeaveType)){
-            const workedMinutes=Math.max(0,ordinaryFinish-ordinaryStart);
-            const leaveHours=Math.min(Number(row.bookOffHours)||0,(nominalDuration-workedMinutes)/60);
+          if(hasBookOff){
+            const workedScheduledMinutes=Math.max(0,ordinaryFinish-ordinaryStart);
+            const leaveHours=Math.min(Number(row.bookOffHours),(nominalDuration-workedScheduledMinutes)/60);
             if(leaveHours>0){
-              if(dayHoliday||splitInterval(date,nominalStartMin,nominalDuration).some(seg=>holidays.has(iso(seg.date)))){
-                calculationWarnings.add('Review partial book-off on a shift touching a public holiday.');
+              const holidayWork=splitInterval(date,effectiveActualStart,effectiveActualFinish-effectiveActualStart)
+                .some(seg=>holidays.has(iso(seg.date)));
+              if(dayHoliday||holidayWork){
+                calculationWarnings.add('Review partial book-off on a shift touching a public holiday. Book-off pay is excluded from this estimate.');
+              }else if(row.bookOffLeaveType==='annual'){
+                const amount=addAnnual(info,leaveHours);
+                dayGross+=amount;dayHours+=leaveHours;breakdown.annualLeavePay+=amount;
               }else{
-                const annual=row.bookOffLeaveType==='annual';
-                const amount=annual?addAnnual(info,leaveHours):round(leaveHours*settings.baseRate);
-                if(!annual)leaveUsage.personal+=leaveHours;
-                breakdown[annual?'annualLeavePay':'sickLeavePay']+=amount;
-                dayGross+=amount;
-                dayHours+=leaveHours;
+                const amount=round(leaveHours*settings.baseRate);
+                dayGross+=amount;dayHours+=leaveHours;breakdown.sickLeavePay+=amount;leaveUsage.personal+=leaveHours;
               }
             }
           }
@@ -287,7 +346,7 @@ window.PayCalc = (() => {
                 nonPhHours+=h;
                 const dow=seg.date.getDay();if(dow>=1&&dow<=5)allowanceHours+=h;
                 const mult=dow===6?settings.satMult:dow===0?settings.sunMult:settings.wdMult;
-              const amount=h*effectiveBase*mult;baseComponent+=amount;dayGross+=amount;
+                const amount=h*effectiveBase*mult;baseComponent+=amount;dayGross+=amount;
               });
             }
 
@@ -366,7 +425,8 @@ window.PayCalc = (() => {
         if(eligibleTraining){
           const enteredKm=row.verifiedTrainingKm;
           const override=enteredKm!=null&&enteredKm!==''&&Number.isFinite(Number(enteredKm))&&Number(enteredKm)>=0;
-          const distance=override?Number(enteredKm):data.training[designatedLineForRoster(settings.homeLine)];
+          const home=designatedLineForRoster(settings.homeLine);
+          const distance=override?Number(enteredKm):data.training[home];
           const travelPay=settings.baseRate;
           extras+=travelPay;
           dayGross+=travelPay;
@@ -423,24 +483,32 @@ window.PayCalc = (() => {
     phBuckets.forEach(bucket=>{
       const cashItems=bucket.items.filter(x=>x.benefit!=='lieu'),lieuItems=bucket.items.filter(x=>x.benefit==='lieu');
       let amount=0,leaveCredit=0;
-      if(cashItems.length){
+      const conflictingElection=cashItems.length>0&&lieuItems.length>0;
+      if(conflictingElection){
+        calculationWarnings.add(bucket.date+' '+bucket.name+' has both cash and leave-in-lieu selections. Confirm the election for the holiday. The estimate includes worked holiday pay only.');
+        amount=bucket.items.reduce((sum,item)=>sum+item.hours*item.effectiveBase*1.5,0);
+      }else if(cashItems.length){
         const workedComponent=cashItems.reduce((s,x)=>s+x.hours*x.effectiveBase*1.5,0);
         const cashHours=cashItems.reduce((s,x)=>s+x.hours,0),base= cashItems[0].effectiveBase;
         const additionalComponent=Math.max(cashHours,8)*base;amount+=workedComponent+additionalComponent;
-      }
-      if(lieuItems.length){
+      }else if(lieuItems.length){
         amount+=lieuItems.reduce((s,x)=>s+x.hours*x.effectiveBase*1.5,0);leaveCredit=Math.max(lieuItems.reduce((s,x)=>s+x.hours,0),8);
       }
       breakdown.publicHolidayPay+=amount;
-      publicHolidayDetails.push({date:bucket.date,name:bucket.name,type:leaveCredit?'Worked – leave in lieu':'Worked – cash payment',hours:bucket.hours,amount,leaveCredit});
+      publicHolidayDetails.push({date:bucket.date,name:bucket.name,type:conflictingElection?'Worked – election unresolved':leaveCredit?'Worked – leave in lieu':'Worked – cash payment',hours:bucket.hours,amount,leaveCredit});
       const shares=bucket.items.reduce((m,x)=>(m[x.dayIndex]=(m[x.dayIndex]||0)+x.hours,m),{}),total=bucket.hours||1;
       Object.entries(shares).forEach(([idx,h])=>{rows[idx].prePhGross+=amount*(h/total)});
     });
 
     rows.forEach((info,i)=>{const dayGross=info.prePhGross||0;gross+=dayGross;hours+=info.dayHours||0;dayTotals.push({gross:dayGross,hours:info.dayHours||0,start:info.st||'',finish:info.fn||'',additionalPay:info.additionalPay||0,holidayName:holidays.get(iso(info.date))||''})});
-    const taxable=Math.max(0,gross+reimbursements-settings.lease-settings.gesb),tax=taxable?Math.max(0,Math.round(annualTax(taxable*26)/26+settings.extraTax)):0,net=taxable-tax-settings.postTax;
+    const paymentDate=iso(paydayFor(startDate));
+    const mileagePayg=mileageForWithholding(reimbursementDetails,reimbursements,settings,paymentDate,calculationWarnings);
+    const ordinaryAfterPreTax=Math.max(0,gross-settings.lease-settings.gesb);
+    const taxable=ordinaryAfterPreTax+mileagePayg.amount;
+    const tax=withholding(taxable,settings,paymentDate),net=ordinaryAfterPreTax-tax-settings.postTax+reimbursements;
     const deductions={salaryPackaging:Number(settings.lease)||0,superPreTax:Number(settings.gesb)||0,postTax:Number(settings.postTax)||0};
-    return {annualLeaveDetails,leaveUsage,calculationWarnings:[...calculationWarnings],deductions,gross,taxable,tax,hours,net,reimbursements,netHourly:hours?net/hours:0,dayTotals,breakdown,allowanceDetails,reimbursementDetails,publicHolidayDetails};
+    if(paymentDate<'2024-07-01'&&taxable)calculationWarnings.add('Historical PAYG before July 2024 is an annualised estimate.');
+    return {annualLeaveDetails,leaveUsage,calculationWarnings:[...calculationWarnings],deductions,gross,taxable,tax,hours,net,reimbursements,mileagePayg,netHourly:hours?net/hours:0,dayTotals,breakdown,allowanceDetails,reimbursementDetails,publicHolidayDetails};
   };
-  return {calculate,dayGroup,waPublicHolidays,publicHolidayHours,leaveHoursUsed};
+  return {calculate,paydayFor,dayGroup,waPublicHolidays,publicHolidayHours,leaveHoursUsed};
 })();

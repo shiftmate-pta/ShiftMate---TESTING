@@ -1,7 +1,3 @@
-# ShiftMate TEST cleanup baseline
-
-Based exactly on approved LIVE v2.4.0. Cleanup branch: v2.4.3-p2-cleanup-test. Live remains unchanged.
-
 # ShiftMate
 
 ShiftMate is a mobile-first roster and pay companion designed to make rotating shift work easier to manage at a glance.
