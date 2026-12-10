@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ShiftMate TEST · iPhone callback test</title>
+<style>
+  :root { color-scheme: dark; font: 1rem/1.5 system-ui, sans-serif; }
+  body { background: #05090b; color: #f4f7f8; margin: auto; max-width: 36rem; padding: 1.25rem; }
+  a { color: #80d9f1; }
+  button { font: inherit; min-height: 44px; padding: .5rem .9rem; }
+</style>
+<main>
+  <a href="./">Back to ShiftMate TEST</a>
+  <h1>iPhone callback test</h1>
+  <p>Install the <strong>ShiftMate TEST Callback Probe</strong> shortcut, then start this test from the ShiftMate TEST Home Screen app.</p>
+  <p id="context"></p>
+  <p id="status" role="status"></p>
+  <button id="run" type="button" disabled>Run callback test</button>
+  <noscript>Enable JavaScript to run the test.</noscript>
+</main>
+<script>
+  const storageKey = 'shiftmate-test:shortcut-callback-probe:v1';
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const context = document.getElementById('context');
+  const status = document.getElementById('status');
+  const run = document.getElementById('run');
+  const page = new URL(location.href);
+  const callback = page.searchParams.get('callback');
+  const runId = page.searchParams.get('run');
+  const result = page.searchParams.get('result');
+  page.search = '';
+  page.hash = '';
+  context.textContent = standalone ? 'Opened in Home Screen app mode.' : 'Opened in browser mode.';
+
+  function showLastRun() {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (!standalone && callback) {
+      status.textContent = 'FAIL · The callback opened in the browser. The installed app did not receive it here.';
+    } else if (callback && (saved?.state !== 'pending' || saved.id !== runId)) {
+      status.textContent = 'FAIL · This callback could not match a pending test in this app’s storage.';
+    } else if (callback) {
+      const passed = callback === 'success' && result === saved.id;
+      let message = 'FAIL · Shortcuts returned an unexpected receipt.';
+      if (callback === 'cancel') message = 'CANCELLED · Shortcuts reported cancellation.';
+      if (callback === 'error') message = 'FAIL · Shortcuts reported an execution error.';
+      if (passed) message = 'PASS · The installed app received the exact receipt and matched its saved pending test.';
+      localStorage.setItem(storageKey, JSON.stringify({ id: saved.id, state: 'finished', message }));
+      status.textContent = message;
+    } else if (!standalone) {
+      status.textContent = 'Open the ShiftMate TEST Home Screen icon, then go to Settings → About → Open iPhone callback test.';
+    } else {
+      status.textContent = saved?.message || 'Ready. No receipt has been recorded yet.';
+    }
+  }
+
+  try {
+    showLastRun();
+    if (callback) history.replaceState(null, '', page.href);
+    run.disabled = !standalone;
+  } catch {
+    status.textContent = 'FAIL · The test could not access this app’s local storage or process its callback.';
+  }
+
+  run.addEventListener('click', () => {
+    try {
+      const id = crypto.randomUUID();
+      const message = 'PENDING · Waiting for the matching Shortcuts receipt.';
+      const shortcut = new URL('shortcuts://x-callback-url/run-shortcut');
+      shortcut.searchParams.set('name', 'ShiftMate TEST Callback Probe');
+      shortcut.searchParams.set('input', 'text');
+      shortcut.searchParams.set('text', id);
+      for (const outcome of ['success', 'cancel', 'error']) {
+        const target = new URL(page);
+        target.searchParams.set('callback', outcome);
+        target.searchParams.set('run', id);
+        shortcut.searchParams.set('x-' + outcome, target.href);
+      }
+      localStorage.setItem(storageKey, JSON.stringify({ id, state: 'pending', message }));
+      status.textContent = message;
+      location.href = shortcut.href;
+    } catch {
+      status.textContent = 'FAIL · The test could not save or launch the Shortcuts request.';
+    }
+  });
+</script>
+</html>
