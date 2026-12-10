@@ -66,19 +66,24 @@
     try {
       const id = crypto.randomUUID();
       const message = 'PENDING · Waiting for the matching Shortcuts receipt.';
-      const shortcut = new URL('shortcuts://x-callback-url/run-shortcut');
-      shortcut.searchParams.set('name', 'ShiftMate TEST Callback Probe');
-      shortcut.searchParams.set('input', 'text');
-      shortcut.searchParams.set('text', id);
+      const parameters = {
+        name: 'ShiftMate TEST Callback Probe',
+        input: 'text',
+        text: id
+      };
       for (const outcome of ['success', 'cancel', 'error']) {
         const target = new URL(page);
         target.searchParams.set('callback', outcome);
         target.searchParams.set('run', id);
-        shortcut.searchParams.set('x-' + outcome, target.href);
+        parameters['x-' + outcome] = target.href;
       }
+      // Shortcuts treats "+" literally. Encode each outer value once, including each complete callback URL.
+      const query = Object.entries(parameters)
+        .map(([key, value]) => encodeURIComponent(key) + '=' + encodeURIComponent(value))
+        .join('&');
       localStorage.setItem(storageKey, JSON.stringify({ id, state: 'pending', message }));
       status.textContent = message;
-      location.href = shortcut.href;
+      location.href = 'shortcuts://x-callback-url/run-shortcut?' + query;
     } catch {
       status.textContent = 'FAIL · The test could not save or launch the Shortcuts request.';
     }
