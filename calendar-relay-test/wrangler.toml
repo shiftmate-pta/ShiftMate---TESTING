@@ -1,0 +1,24 @@
+name = "shiftmate-test-calendar-receipts"
+main = "worker.mjs"
+compatibility_date = "2026-12-11"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[vars]
+PWA_ORIGIN = "https://shiftmate-pta.github.io"
+
+[[ratelimits]]
+name = "RECEIPT_LIMIT"
+namespace_id = "10031"
+simple = { limit = 120, period = 60 }
+
+[[durable_objects.bindings]]
+name = "RECEIPTS"
+class_name = "Receipt"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Receipt"]

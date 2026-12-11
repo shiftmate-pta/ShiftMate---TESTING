@@ -2084,6 +2084,7 @@
     AppStorage.saveCycles(cycles);
     toast(index>=0?'Pay cycle updated':'Pay cycle saved');
     renderHomeDashboard();
+    return record;
   }
 
   function startNextFortnight(){
@@ -2328,7 +2329,7 @@
     saveCurrent();
     const payload={
       app:'PTA ShiftMate',
-      version:'3.1.21-test',
+      version:'3.1.22-test',
       exportedAt:new Date().toISOString(),
       current:AppStorage.loadCurrent(),
       cycles:AppStorage.loadCycles()
@@ -2355,6 +2356,7 @@
       if(!confirm(`Restore this backup with ${payload.cycles.length} saved pay cycles? Current app data will be replaced.`))return;
       AppStorage.saveCurrent(payload.current);
       AppStorage.saveCycles(payload.cycles);
+      window.ShiftMateCalendarTest?.invalidate();
       toast('Backup restored');
       setTimeout(()=>location.reload(),500);
     }catch(error){
@@ -2869,7 +2871,10 @@ const syncViewport=()=>{const vv=window.visualViewport;document.documentElement.
     AppStorage.saveCurrent(current);buildRoster();
   });
   $('#clearRoster').onclick=()=>{if(confirm('Clear all shift codes for this fortnight?')){current.days=Array.from({length:14},emptyDay);buildRoster()}};
-  $('#rosterSaveCycle').onclick=saveCycle;
+  $('#rosterSaveCycle').onclick=()=>{
+    const record=saveCycle();
+    window.ShiftMateCalendarTest?.sync(record);
+  };
   $('#rosterNewCycle').onclick=startNextFortnight;
   if($('#homeNewCycle'))$('#homeNewCycle').onclick=startNextFortnight;
   if($('#homeSettingsSummary'))$('#homeSettingsSummary').onclick=()=>go('settings');
