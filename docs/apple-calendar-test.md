@@ -1,6 +1,6 @@
 # Apple Calendar Sync for ShiftMate TEST
 
-For device setup, use the signed Shortcut under **Settings → Apple Calendar Sync → Install Calendar Shortcut** and follow the [iPhone acceptance guide](./apple-calendar-acceptance.html). The manual action specification below is a development reference.
+**Pilot withdrawn following device testing on iOS 27.2.1.** This document records the historical implementation. See the [compatibility and deferral record](./apple-calendar-deferral.html).
 
 ## Release status
 

@@ -1,5 +1,7 @@
 # ShiftMate TEST Calendar Sync Shortcut
 
+**Historical pilot.** The iOS 27.2.1 compatibility failure and deferral are recorded in [apple-calendar-deferral.md](../docs/apple-calendar-deferral.md). The previously signed installer is preserved in Git history for analysis.
+
 This directory contains the deterministic generator for the existing ShiftMate 3.1.22 TEST calendar protocol. The generator does not call the relay, access Calendar, sign, deploy or publish anything. Generated files contain action definitions, the public TEST Worker URL and calendar markers. They contain no run credentials or roster data.
 
 ## Build and review on Windows

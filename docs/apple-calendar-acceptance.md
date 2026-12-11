@@ -1,5 +1,7 @@
 # ShiftMate TEST Calendar acceptance
 
+**Pilot withdrawn.** The signed Shortcut installed successfully but failed to execute on iOS 27.2.1. The steps below are retained as a historical test plan. See the [compatibility and deferral record](./apple-calendar-deferral.html).
+
 Use the ShiftMate TEST Home Screen app and a synthetic pay cycle for this test. Keep Apple Calendar Sync disabled until the Shortcut and Calendar setup are complete.
 
 1. Create or open the dedicated iCloud calendar **ShiftMate TEST**. Add one event to it with **both Title and Notes** set to `ShiftMate TEST calendar binding v1`. This is how the Shortcut confirms its destination before applying changes. Keep exactly one binding event. Add a separate unrelated event in the same calendar to check that it stays untouched.
