@@ -1,4 +1,4 @@
-name: Sign and verify ShiftMate TEST Shortcut
+name: Verify signed ShiftMate TEST Shortcut
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - .github/workflows/shortcut-release-candidate.yml
       - calendar-shortcut/generate.mjs
       - calendar-shortcut/compare-workflow.py
+      - 'calendar-shortcut/ShiftMate TEST Calendar Sync.shortcut'
 
 permissions: {}
 
@@ -27,16 +28,14 @@ jobs:
             "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/calendar-shortcut/compare-workflow.py" \
             -o compare-workflow.py
           node generate.mjs out
-      - name: Sign and independently check the exact action graph
+      - name: Independently check the packaged action graph
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/out"
-          input='ShiftMate TEST Calendar Sync.unsigned.plist'
           curl --fail --silent --show-error --proto '=https' --max-time 75 \
-            --header 'Content-Type: application/octet-stream' \
-            --header 'X-Filename: ShiftMate TEST Calendar Sync.shortcut' \
-            --data-binary "@$input" 'https://sign.shortcuty.app/api/v1/sign' -o signed.shortcut
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/calendar-shortcut/ShiftMate%20TEST%20Calendar%20Sync.shortcut" \
+            -o signed.shortcut
           python3 - <<'PY'
           import plistlib
           import struct
@@ -73,6 +72,3 @@ jobs:
           print("Exact workflow verified, including", len(received["WFWorkflowActions"]), "actions.")
           print("Verified SHA-256:", hashlib.sha256(Path("signed.shortcut").read_bytes()).hexdigest())
           PY
-          echo 'VERIFIED_SHORTCUT_BEGIN'
-          base64 -i signed.shortcut | fold -w 100
-          echo 'VERIFIED_SHORTCUT_END'
