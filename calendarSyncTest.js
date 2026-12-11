@@ -1,6 +1,6 @@
 (() => {
   const key = 'shiftmate-test:calendar-sync:v1';
-  const relay = ''; // Set to the isolated HTTPS Worker URL after TEST infrastructure is approved and verified.
+  const relay = 'https://shiftmate-test-calendar-receipts.lukedvaz.workers.dev';
   const lifetime = 15 * 60_000;
   const enabledControl = document.getElementById('appleCalendarSync');
   const message = document.getElementById('appleCalendarStatus');

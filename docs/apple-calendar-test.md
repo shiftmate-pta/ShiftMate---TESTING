@@ -2,7 +2,7 @@
 
 ## Release status
 
-The local candidate is 3.1.22 TEST. The relay URL is blank until a dedicated Free plan Worker is available. The app cannot launch calendar sync with that configuration. Use synthetic cycles and a dedicated iCloud calendar named **ShiftMate TEST**. Keep LIVE and its calendar out of this test.
+The release is 3.1.22 TEST. Use synthetic cycles and a dedicated iCloud calendar named **ShiftMate TEST**. The fixed receipt relay is `https://shiftmate-test-calendar-receipts.lukedvaz.workers.dev`. Date and shift data travel from the PWA to Shortcuts on the iPhone. Only opaque receipts go to the relay.
 
 ## Privacy and access
 
@@ -14,9 +14,18 @@ The local candidate is 3.1.22 TEST. The relay URL is blank until a dedicated Fre
 
 ### MFA exception and deployment review
 
-The proposed TEST runtime uses non-interactive PWA and Shortcut capabilities that cannot perform account MFA. Access is limited to reading or submitting one opaque receipt. B-SIDE Labs owns this proposed exception. Review by 11 January 2027 or before any broader release, whichever comes first. Compensating controls are separate short-lived capabilities, strict payload validation, replay protection, rate limiting, HTTPS, no stored account token, private encrypted provider storage, expiry cleanup and log redaction. Record explicit B-SIDE Labs approval before first live use. Human deployment requires a separately authorised Cloudflare session with MFA verified. No machine deployment token is provisioned by this change. Review any future machine deployment identity and obtain explicit approval before use.
+B-SIDE Labs approved the non-interactive runtime MFA exception on 11 December 2026 for the 3.1.22 TEST candidate based on 54bdc56. It covers the PWA receipt reader, Shortcut receipt submitter and isolated Worker-to-storage binding. B-SIDE Labs owns the exception. Review by 11 January 2027 or before any expansion, whichever comes first. Compensating controls are separate short-lived capabilities, strict payload validation, replay protection, rate limiting, HTTPS, private encrypted provider storage, expiry cleanup and log redaction. Human deployment used a separately authorised Wrangler OAuth session with credentials protected by Windows Credential Manager. The approval covers this TEST pilot only.
 
-Before activation, review the feature branch, run the relevant tests, verify the Free plan and limiter namespace, and record account access and MFA evidence without credentials. Verify the upload and target using the dedicated Worker configuration. Check that the website's active version and traffic are unaffected. Set the PWA endpoint only after a synthetic claim, finish and read succeeds with the hosted Worker and its CORS rules. The previous TEST Pages commit is bf4b269. Roll back the PWA using a revert and disable the dedicated Worker endpoint if receipt traffic needs to stop. Cloudflare administrators and authorised GitHub writers can bypass the normal release path. Record that procedural risk separately from technical environment controls.
+The Cloudflare dashboard showed **Free** as the active Workers plan. The SQLite Durable Object is supported on Free. The Workers allowance is 100,000 requests per day, and the Durable Objects Free allowance is 100,000 requests per day, 5 million rows read per day, 100,000 rows written per day and 5 GB total storage. The relay is intended for one TEST installation and uses a per-source edge limit of 120 requests per minute. The dedicated Worker version is `bec5ae5c-811a-4121-983c-56363dc1717e`. The first deployment applied migration `v1` and enabled only the dedicated workers.dev endpoint. The B-SIDE website deployment and traffic were checked separately.
+
+To stop receipt traffic, open **Cloudflare → Workers & Pages → shiftmate-test-calendar-receipts → Settings → Domains & Routes**, disable its **workers.dev** route and verify the HTTPS endpoint no longer serves the relay. To roll back TEST Pages, revert the calendar release commits to the previous known-good tree at `bf4b269`. Disabling the in-app toggle stops new calendar requests and retains existing calendar events. Cloudflare administrators and authorised GitHub writers can bypass the ordinary release path. [Free plan limits](https://developers.cloudflare.com/workers/platform/pricing/) · [workers.dev route settings](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+
+### Automated release checks
+
+- Node baseline at `bf4b269` has five passing suites and two existing failures. `payCalculator.test.js` expects legacy withholding to differ from 1490 but gets 1490. `payrollCorrections.test.js` expects 4.116 for the synthetic Perth mileage case but gets 3.626. Payroll code and these assertions are unchanged.
+- Both new Node suites passed. The hosted Worker smoke test used synthetic opaque runs and checked credential scope, CORS, request shape, concurrent claim replay, terminal result replay, retrieval and expiry. Run it with `node calendar-relay-test/smoke.mjs https://shiftmate-test-calendar-receipts.lukedvaz.workers.dev`.
+- The browser suite produced the same three passes and one failure on baseline and candidate. `liveReleaseUpgrade.browser.test.cjs` expects the LIVE manifest name and fails on the existing **ShiftMate TEST** manifest name. A separate Chromium check passed for offline reload with the new calendar module and offline pay-cycle save/update.
+- Physical testing is required for Shortcut actions, app switching, Calendar permission and alerts, device date handling and recovery from interruption.
 
 ## Build the Shortcut on iOS 27
 

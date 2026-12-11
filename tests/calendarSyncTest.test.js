@@ -7,7 +7,7 @@ const { runInNewContext } = require('node:vm');
 test('PWA launches only from saved calendar changes and commits only a matching receipt', async () => {
   const endpoint = 'https://relay.invalid';
   const script = readFileSync(path.join(__dirname, '../calendarSyncTest.js'), 'utf8')
-    .replace("const relay = ''", "const relay = '" + endpoint + "'");
+    .replace(/const relay = '[^']*'/, "const relay = '" + endpoint + "'");
   const store = new Map();
   const elements = new Map();
   const events = new Map();
