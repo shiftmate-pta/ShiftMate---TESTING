@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/shortcut-release-candidate.yml
       - calendar-shortcut/generate.mjs
+      - calendar-shortcut/compare-workflow.py
 
 permissions: {}
 
@@ -22,6 +23,9 @@ jobs:
           curl --fail --silent --show-error --proto '=https' \
             "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/calendar-shortcut/generate.mjs" \
             -o generate.mjs
+          curl --fail --silent --show-error --proto '=https' \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/calendar-shortcut/compare-workflow.py" \
+            -o compare-workflow.py
           node generate.mjs out
       - name: Sign and independently check the exact action graph
         shell: bash
@@ -57,13 +61,15 @@ jobs:
           python3 - <<'PY'
           import hashlib
           import plistlib
+          import runpy
           from pathlib import Path
 
           files = [file for file in Path("payload").rglob("*") if file.is_file()]
           assert len(files) == 1 and files[0].name == "Shortcut.wflow"
           received = plistlib.loads(files[0].read_bytes())
           expected = plistlib.loads(Path("ShiftMate TEST Calendar Sync.unsigned.plist").read_bytes())
-          assert received == expected, "The signed archive does not contain the exact reviewed workflow."
+          compare = runpy.run_path("../compare-workflow.py")["compare_workflow"]
+          compare(expected, received)
           print("Exact workflow verified, including", len(received["WFWorkflowActions"]), "actions.")
           print("Verified SHA-256:", hashlib.sha256(Path("signed.shortcut").read_bytes()).hexdigest())
           PY

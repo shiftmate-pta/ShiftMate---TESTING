@@ -1,5 +1,7 @@
 # Apple Calendar Sync for ShiftMate TEST
 
+For device setup, use the signed Shortcut under **Settings → Apple Calendar Sync → Install Calendar Shortcut** and follow the [iPhone acceptance guide](./apple-calendar-acceptance.html). The manual action specification below is a development reference.
+
 ## Release status
 
 The release is 3.1.22 TEST. Use synthetic cycles and a dedicated iCloud calendar named **ShiftMate TEST**. The fixed receipt relay is `https://shiftmate-test-calendar-receipts.lukedvaz.workers.dev`. Date and shift data travel from the PWA to Shortcuts on the iPhone. Only opaque receipts go to the relay.
