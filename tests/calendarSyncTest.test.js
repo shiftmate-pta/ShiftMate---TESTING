@@ -64,7 +64,7 @@ test('PWA launches only from saved calendar changes and commits only a matching 
   const launch = location.href;
   const payload = JSON.parse(new URL(launch).searchParams.get('text'));
   assert.equal(payload.environment, 'shiftmate-test-v1');
-  assert.ok(launch.includes('ShiftMate%20TEST%20Calendar%20Sync'));
+  assert.equal(new URL(launch).searchParams.get('name'), 'ShiftMate.TEST.Calendar.Sync');
   assert.equal(payload.days.length, 14);
   assert.equal(JSON.stringify(payload.days.slice(0, 2)), '[{"date":"2026-12-31","code":"A/L"},{"date":"2027-01-01","code":""}]');
   assert.ok(payload.days.slice(1).every(day => day.code === ''));

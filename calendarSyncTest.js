@@ -89,7 +89,7 @@
       environment: 'shiftmate-test-v1', id: saved.pending.id, token: submit, days
     });
     const encode = encodeURIComponent;
-    location.href = 'shortcuts://run-shortcut?name=' + encode('ShiftMate TEST Calendar Sync') +
+    location.href = 'shortcuts://run-shortcut?name=' + encode('ShiftMate.TEST.Calendar.Sync') +
       '&input=text&text=' + encode(payload);
     void mint().catch(reportError);
     schedulePoll();
